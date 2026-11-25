@@ -253,6 +253,8 @@ void C_WaterRendering::Simulate()
 		return; // ignore long frames
 	}
 
+	GL_PROFILE_SCOPE_N("Water simulation");
+
 	if constexpr (s_SimulateOnGPU)
 	{
 		Shaders::C_ShaderManager& shm	  = Shaders::C_ShaderManager::Instance();
