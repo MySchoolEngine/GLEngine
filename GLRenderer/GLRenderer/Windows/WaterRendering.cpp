@@ -338,7 +338,7 @@ void C_WaterRendering::Collision(Particle& particle, const Physics::Scalars::tim
 			// Real-time rendering 4th edition - 25.9 Collision Response
 			const float Sc = plane.DistanceToLineSigned(previousPos.get());
 			const float Se = plane.DistanceToLineSigned(particle.Position.get());
-			if (Sc * Se <= 0 || Sc <= m_ParticleRadius || Se <= m_ParticleRadius)
+			if (Sc * Se <= 0 || Se <= m_ParticleRadius)
 			{
 				if (Sc < closest.Sc)
 				{
@@ -615,7 +615,7 @@ void C_WaterRendering::Update()
 				.Size			= {m_ParticleRadius * 2.f, m_ParticleRadius * 2.f},
 				.Rotation		= 0.f,
 				.PipelineHandle = m_Pipeline,
-				.Colour			= glm::mix(Colours::blue, Colours::red, density),
+				.Colour			= glm::mix(Colours::blue, Colours::red, density.get()),
 			});
 		}
 	}
