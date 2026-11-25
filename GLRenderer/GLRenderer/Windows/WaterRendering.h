@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <Renderer/Render/IndirectDraw.h>
 #include <Renderer/Renderer2D.h>
@@ -9,6 +9,7 @@
 #include <GUI/ImageViewer.h>
 #include <GUI/StrongTypeReflection.h>
 
+#include <Physics/Acceleration/HashGrid.h>
 #include <Physics/Quantities.h>
 
 #include <Utils/HighResolutionTimer.h>
@@ -58,7 +59,7 @@ private:
 	[[nodiscard]] Physics::Phys2D::force CalculatePressureForce(const Physics::Phys2D::position& pos) const;
 	float								 ConvertDensityToPressure(const Physics::Scalars::density density) const;
 
-	void SetDensityRadius_mm(float mm);
+	void  SetDensityRadius_mm(float mm);
 	float GetDensityRadius_mm() const;
 
 	std::unique_ptr<C_RenderInterface>		 m_RenderInterface;
@@ -77,7 +78,10 @@ private:
 	Renderer::Handle<Renderer::Texture>		 m_WorldOverlay;
 	Renderer::C_TextureViewStorageCPU<float> m_OverlayStorage;
 
+	using T_Grid = Physics::Acceleration::HashGrid2D<&Particle::Position, decltype(::Utils::Szudzik_Hash)>;
+
 	std::vector<Particle>				 m_Particles;
+	T_Grid								 m_Grid;
 	int									 m_NumParticles;
 	Physics::Scalars::distance			 m_DensityRadius;
 	float								 m_PressureMultiplier;

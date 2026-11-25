@@ -95,6 +95,8 @@ RTTR_REGISTRATION
 namespace GLEngine::GLRenderer {
 using Physics::Scalars::distanceLiterals::operator""_mm;
 
+static constexpr bool s_UseGrid = true;
+
 static constexpr bool		s_SimulateOnGPU = false;
 static constexpr glm::uvec2 s_Dimensions{800, 600};
 static constexpr bool		s_indexed = false;
@@ -279,6 +281,9 @@ void C_WaterRendering::Simulate()
 	}
 	else
 	{
+		if constexpr (s_UseGrid)
+			m_Grid.Update(m_Particles, GetDensityRadius_mm());
+
 		for (auto& particle : m_Particles)
 		{
 			if (m_bGravitation)
@@ -359,13 +364,28 @@ Physics::Scalars::density C_WaterRendering::GetLocalDensity(const Physics::Phys2
 	using Physics::Scalars::distanceLiterals::operator""_m;
 
 	Physics::Scalars::density density{0.f};
-	for (int i = 0; i < m_NumParticles; ++i)
+
+
+	if constexpr (s_UseGrid)
 	{
-		const auto distance = Physics::Phys2D::getDistance(m_Particles[i].Position, position); // kept in pixels/mm scale to match the kernel's normalization
-		if (distance == 0.0_m)
-			continue;
-		density = Physics::Scalars::density{density.get() + m_ParticleMass.get() * SmoothingKernel(GetDensityRadius_mm(), distance)};
+		m_Grid.ForEachInRadius(position.get(), GetDensityRadius_mm(), m_Particles, [&](const Particle& particle, float distance) {
+			if (distance == 0.0)
+				return;
+			density += Physics::Scalars::density{m_ParticleMass.get() * SmoothingKernel(GetDensityRadius_mm(), Physics::Scalars::distance{distance})};
+		});
 	}
+	else
+	{
+		for (int i = 0; i < m_NumParticles; ++i)
+		{
+			const auto distance = Physics::Phys2D::getDistance(m_Particles[i].Position, position); // kept in pixels/mm scale to match the kernel's normalization
+			if (distance == 0.0_m)
+				continue;
+			density += Physics::Scalars::density{m_ParticleMass.get() * SmoothingKernel(GetDensityRadius_mm(), distance)};
+		}
+	}
+
+
 	return density;
 }
 
@@ -402,13 +422,8 @@ void C_WaterRendering::Setup()
 			m_Particles.emplace_back(Physics::Phys2D::position{topLeft} + Physics::Phys2D::d_position{ParticleSize.x * column, ParticleSize.y * line});
 		}
 	}
-	for (int i = 0; i < m_NumParticles; ++i)
-	{
-		const int line	 = i / 10;
-		const int column = i % 10;
-
-		m_Particles.emplace_back(Physics::Phys2D::position{topLeft} + Physics::Phys2D::d_position{ParticleSize.x * column, ParticleSize.y * line});
-	}
+	if constexpr (s_UseGrid)
+		m_Grid.Update(m_Particles, GetDensityRadius_mm());
 
 	for (int i = 0; i < m_NumParticles; ++i)
 	{
@@ -528,20 +543,37 @@ Physics::Phys2D::force C_WaterRendering::CalculatePressureForce(const Physics::P
 {
 	using Physics::Scalars::distanceLiterals::operator""_m;
 	Physics::Phys2D::force pressureForce{0, 0};
-	for (int i = 0; i < m_NumParticles; ++i)
+	if constexpr (s_UseGrid)
 	{
-		const auto distance = Physics::Phys2D::getDistance(m_Particles[i].Position, pos); // kept in pixels/mm scale to match the kernel's normalization
-		if (distance == 0.0_m)
-			continue;
-		const glm::vec2 dir			 = (m_Particles[i].Position.get() - pos.get()) / distance.get();
-		const float		slope		 = SmoothingKernelDerivative(GetDensityRadius_mm(), distance);
-		const auto		localDensity = m_Particles[i].LocalDensity;
-		if (localDensity < Physics::Scalars::density{1e-4f})
+		m_Grid.ForEachInRadius(pos.get(), GetDensityRadius_mm(), m_Particles, [&](const Particle& particle, float distance) {
+			const auto localDensity = particle.LocalDensity;
+			if (localDensity < Physics::Scalars::density{1e-4f})
+			{
+				return;
+			}
+			if (distance == 0.0)
+				return;
+			const glm::vec2 dir	  = (particle.Position.get() - pos.get()) / distance;
+			const float		slope = SmoothingKernelDerivative(GetDensityRadius_mm(), Physics::Scalars::distance{distance});
+			pressureForce += Physics::Phys2D::force{ConvertDensityToPressure(localDensity) * dir * slope * m_ParticleMass.get() / localDensity.get()};
+		});
+	}
+	else
+	{
+		for (int i = 0; i < m_NumParticles; ++i)
 		{
-			continue;
+			const auto localDensity = m_Particles[i].LocalDensity;
+			if (localDensity < Physics::Scalars::density{1e-4f})
+			{
+				continue;
+			}
+			const auto distance = Physics::Phys2D::getDistance(m_Particles[i].Position, pos); // kept in pixels/mm scale to match the kernel's normalization
+			if (distance == 0.0_m)
+				continue;
+			const glm::vec2 dir	  = (m_Particles[i].Position.get() - pos.get()) / distance.get();
+			const float		slope = SmoothingKernelDerivative(GetDensityRadius_mm(), distance);
+			pressureForce += Physics::Phys2D::force{ConvertDensityToPressure(localDensity) * dir * slope * m_ParticleMass.get() / localDensity.get()};
 		}
-		pressureForce += Physics::Phys2D::force{
-			ConvertDensityToPressure(localDensity) * dir * slope * m_ParticleMass.get() / localDensity.get()};
 	}
 	return pressureForce;
 }
