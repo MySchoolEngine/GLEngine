@@ -40,7 +40,7 @@ RTTR_REGISTRATION
 			RegisterMetaclass<MetaGUI::SliderInt>(),
 			RegisterMetamember<UI::SliderInt::Name>("Num particles:"),
 			RegisterMetamember<UI::SliderInt::Min>(1),
-			RegisterMetamember<UI::SliderInt::Max>(100))
+			RegisterMetamember<UI::SliderInt::Max>(1000))
 		.property("SmoothingDistance", &C_WaterRendering::m_DensityRadius)(
 			rttr::policy::prop::as_reference_wrapper,
 			RegisterMetaclass<MetaGUI::Slider>(),
@@ -84,7 +84,11 @@ RTTR_REGISTRATION
 		.property("ApplyGravitation", &C_WaterRendering::m_bGravitation)(
 			rttr::policy::prop::as_reference_wrapper,
 			RegisterMetaclass<MetaGUI::Checkbox>(),
-			RegisterMetamember<UI::Checkbox::Name>("Apply gravitation"));
+			RegisterMetamember<UI::Checkbox::Name>("Apply gravitation"))
+		.property("RandomSpawn", &C_WaterRendering::m_bRandomSpawn)(
+			rttr::policy::prop::as_reference_wrapper,
+			RegisterMetaclass<MetaGUI::Checkbox>(),
+			RegisterMetamember<UI::Checkbox::Name>("Random spawn"));
 }
 // clang-format on
 
@@ -107,7 +111,7 @@ C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C
 	, m_Image({})
 	, m_DrawCmd()
 	, m_OverlayStorage(s_Dimensions.x, s_Dimensions.y, 4)
-	, m_NumParticles(100)
+	, m_NumParticles(500)
 	, m_DensityRadius(100.0_mm)
 	, m_PressureMultiplier(500.f)
 	, m_DensityDivisor(6.25f)
@@ -117,6 +121,7 @@ C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C
 	, m_bRunSimulation(false)
 	, m_bGravitation(false)
 	, m_bScheduledSetup(true)
+	, m_bRandomSpawn(false)
 {
 	auto&					   renderer = Core::C_Application::Get().GetActiveRenderer();
 	Renderer::ResourceManager& rrm		= renderer.GetRM();
@@ -377,6 +382,26 @@ void C_WaterRendering::Setup()
 	const auto		topLeft		 = glm::uvec2{glm::ivec2{center} + glm::ivec2{-completeSize.x, completeSize.y} / 2};
 	const auto		ParticleSize = glm::vec2{padding + m_ParticleRadius * 2.f, padding + m_ParticleRadius * 2.f};
 
+	if (m_bRandomSpawn)
+	{
+		std::mt19937					   rng(5);	 // engine (deterministic, reproducible with a fixed seed)
+		std::uniform_int_distribution<int> distWidth(static_cast<unsigned int>(m_ParticleRadius), s_CollisionRect.GetWidth() - static_cast<unsigned int>(m_ParticleRadius));
+		std::uniform_int_distribution<int> distHeight(static_cast<unsigned int>(m_ParticleRadius), s_CollisionRect.GetHeight() - static_cast<unsigned int>(m_ParticleRadius));
+		for (int i = 0; i < m_NumParticles; ++i)
+		{
+			m_Particles.emplace_back(Physics::Phys2D::position{s_CollisionRect.TopLeft()} + Physics::Phys2D::d_position{distWidth(rng), distHeight(rng)});
+		}
+	}
+	else
+	{
+		for (int i = 0; i < m_NumParticles; ++i)
+		{
+			const int line	 = i / 10;
+			const int column = i % 10;
+
+			m_Particles.emplace_back(Physics::Phys2D::position{topLeft} + Physics::Phys2D::d_position{ParticleSize.x * column, ParticleSize.y * line});
+		}
+	}
 	for (int i = 0; i < m_NumParticles; ++i)
 	{
 		const int line	 = i / 10;
