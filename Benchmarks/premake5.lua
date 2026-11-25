@@ -43,6 +43,11 @@ project "Benchmarks"
 	Link("GUI")
 	filter "configurations:Debug"
 		LinkDependency("Tracy")
+		optimize "Debug"
+	filter {}
+
+	filter { "configurations:Debug", "action:vs*" }
+		editandcontinue "Off"
 	filter {}
 
 	links { "benchmark_main" }
