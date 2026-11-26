@@ -388,6 +388,8 @@ void C_WaterRendering::Collision(Particle& particle, const Physics::Scalars::tim
 //=================================================================================
 Physics::Scalars::density C_WaterRendering::GetLocalDensity(const Physics::Phys2D::position& position) const
 {
+	// see Particle-Based Fluid Simulation for Interactive Applications by Muller 2003
+	// eq. 3
 	using Physics::Scalars::distanceLiterals::operator""_m;
 
 	Physics::Scalars::density density{0.f};
@@ -510,6 +512,8 @@ Physics::Scalars::density C_WaterRendering::GetLocalDensity(const Particle& samp
 //=================================================================================
 float C_WaterRendering::SmoothingKernel(const float radius, const Physics::Scalars::distance distance)
 {
+	// see Particle-Based Fluid Simulation for Interactive Applications by Muller 2003
+	// W_poly6, eq. 20 (2D normalization)
 	const auto	volume = (glm::pi<float>() * std::pow(radius, 8.f)) / 4.f;
 	const float val	   = std::max(0.f, radius * radius - distance.get() * distance.get());
 	return val * val * val / volume;
@@ -518,6 +522,8 @@ float C_WaterRendering::SmoothingKernel(const float radius, const Physics::Scala
 //=================================================================================
 float C_WaterRendering::SmoothingKernelDerivative(const float radius, const Physics::Scalars::distance distance)
 {
+	// see Particle-Based Fluid Simulation for Interactive Applications by Muller 2003
+	// derivative of W_poly6, eq. 20
 	if (distance.get() >= radius)
 		return 0;
 	const float val	  = std::max(0.f, radius * radius - distance.get() * distance.get());
@@ -528,6 +534,8 @@ float C_WaterRendering::SmoothingKernelDerivative(const float radius, const Phys
 //=================================================================================
 float C_WaterRendering::SharpSmoothingKernel(const float radius, const Physics::Scalars::distance distance)
 {
+	// see Particle-Based Fluid Simulation for Interactive Applications by Muller 2003
+	// W_spiky, eq. 21 but 2D with (h-r)^2 instead of the paper's (h-r)^3
 	const float volume = (glm::pi<float>() * std::pow(radius, 4.f)) / 6.f;
 	const float value  = std::max(0.f, radius - distance.get());
 	return value * value / volume;
@@ -536,6 +544,8 @@ float C_WaterRendering::SharpSmoothingKernel(const float radius, const Physics::
 //=================================================================================
 float C_WaterRendering::SharpSmoothingKernelDerivative(const float radius, const Physics::Scalars::distance distance)
 {
+	// see Particle-Based Fluid Simulation for Interactive Applications by Muller 2003
+	// derivative of W_spiky, eq. 21 (see SharpSmoothingKernel)
 	if (distance.get() >= radius)
 		return 0;
 
@@ -546,6 +556,8 @@ float C_WaterRendering::SharpSmoothingKernelDerivative(const float radius, const
 //=================================================================================
 float C_WaterRendering::ConvertDensityToPressure(const Physics::Scalars::density density) const
 {
+	// see Particle-Based Fluid Simulation for Interactive Applications by Muller 2003
+	// eq. 12
 	const float delta = density.get() - m_DesiredPressure;
 	return std::max(0.f, delta) * m_PressureMultiplier;
 }
@@ -565,6 +577,8 @@ float C_WaterRendering::GetDensityRadius_mm() const
 //=================================================================================
 Physics::Phys2D::force C_WaterRendering::CalculatePressureForce(const Particle& particle) const
 {
+	// see Particle-Based Fluid Simulation for Interactive Applications by Muller 2003
+	// sec. 3.1, eq. 9-10, symmetrized with Monaghan's p_i/rho_i^2 + p_j/rho_j^2 instead of eq. 10, so it returns acceleration (eq. 8)
 	using Physics::Scalars::distanceLiterals::operator""_m;
 	Physics::Phys2D::force pressureForce{0, 0};
 	if constexpr (s_UseGrid)
@@ -614,6 +628,7 @@ Physics::Phys2D::force C_WaterRendering::CalculatePressureForce(const Particle& 
 float C_WaterRendering::CalculateSharedPressure(Physics::Scalars::density density1, Physics::Scalars::density density2) const
 {
 	// see Particle-Based Fluid Simulation for Interactive Applications by Muller 2003
+	// eq. 10, mean pressure of the pair
 	return (ConvertDensityToPressure(density1) + ConvertDensityToPressure(density2)) / 2.f;
 }
 
