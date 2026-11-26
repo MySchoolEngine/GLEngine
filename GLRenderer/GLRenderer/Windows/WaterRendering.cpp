@@ -547,7 +547,7 @@ float C_WaterRendering::SharpSmoothingKernelDerivative(const float radius, const
 float C_WaterRendering::ConvertDensityToPressure(const Physics::Scalars::density density) const
 {
 	const float delta = density.get() - m_DesiredPressure;
-	return delta * m_PressureMultiplier;
+	return std::max(0.f, delta) * m_PressureMultiplier;
 }
 
 //=================================================================================
