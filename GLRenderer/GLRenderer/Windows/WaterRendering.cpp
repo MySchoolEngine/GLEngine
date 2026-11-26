@@ -506,7 +506,7 @@ Physics::Scalars::density C_WaterRendering::GetLocalDensity(const Particle& samp
 	for (const auto& particle : m_Particles)
 	{
 		const auto distance = Phys2D::getDistance(particle.Position, samplingParticle.Position); // kept in pixels/mm scale to match the kernel's normalization
-		density += Scalars::density{m_ParticleMass.get() * SmoothingKernel(GetDensityRadius_mm(), distance)};
+		density += Scalars::density{m_ParticleMass.get() * SharpSmoothingKernel(GetDensityRadius_mm(), distance)};
 	}
 	return density;
 }
@@ -543,7 +543,7 @@ float C_WaterRendering::SharpSmoothingKernelDerivative(const float radius, const
 	if (distance.get() >= radius)
 		return 0;
 
-	const float scale = -12.f / (std::pow(radius, 4.f) * glm::pi<float>());
+	const float scale = 12.f / (std::pow(radius, 4.f) * glm::pi<float>());
 	return (distance.get() - radius) * scale;
 }
 
@@ -582,7 +582,7 @@ Physics::Phys2D::force C_WaterRendering::CalculatePressureForce(const Physics::P
 			if (distance == 0.0)
 				return;
 			const glm::vec2 dir	  = (particle.Position.get() - pos.get()) / distance;
-			const float		slope = SmoothingKernelDerivative(GetDensityRadius_mm(), Physics::Scalars::distance{distance});
+			const float		slope		   = SharpSmoothingKernelDerivative(GetDensityRadius_mm(), Physics::Scalars::distance{distance});
 			pressureForce += Physics::Phys2D::force{ConvertDensityToPressure(localDensity) * dir * slope * m_ParticleMass.get() / localDensity.get()};
 		});
 	}
@@ -599,7 +599,7 @@ Physics::Phys2D::force C_WaterRendering::CalculatePressureForce(const Physics::P
 			if (distance == 0.0_m)
 				continue;
 			const glm::vec2 dir	  = (m_Particles[i].Position.get() - pos.get()) / distance.get();
-			const float		slope = SmoothingKernelDerivative(GetDensityRadius_mm(), distance);
+			const float		slope		   = SharpSmoothingKernelDerivative(GetDensityRadius_mm(), distance);
 			pressureForce += Physics::Phys2D::force{ConvertDensityToPressure(localDensity) * dir * slope * m_ParticleMass.get() / localDensity.get()};
 		}
 	}
