@@ -400,8 +400,7 @@ Physics::Scalars::density C_WaterRendering::GetLocalDensity(const Physics::Phys2
 	if constexpr (s_UseGrid)
 	{
 		m_Grid.ForEachInRadius(position.get(), m_Particles, [&](const Particle& particle, float distance) {
-			if (distance == 0.0)
-				return;
+
 			density += Physics::Scalars::density{m_ParticleMass.get() * SmoothingKernel(GetDensityRadius_mm(), Physics::Scalars::distance{distance})};
 		});
 	}
@@ -410,8 +409,6 @@ Physics::Scalars::density C_WaterRendering::GetLocalDensity(const Physics::Phys2
 		for (int i = 0; i < m_NumParticles; ++i)
 		{
 			const auto distance = Physics::Phys2D::getDistance(m_Particles[i].Position, position); // kept in pixels/mm scale to match the kernel's normalization
-			if (distance == 0.0_m)
-				continue;
 			density += Physics::Scalars::density{m_ParticleMass.get() * SmoothingKernel(GetDensityRadius_mm(), distance)};
 		}
 	}
