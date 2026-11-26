@@ -435,9 +435,9 @@ void C_WaterRendering::Setup()
 
 	if (m_bRandomSpawn)
 	{
-		std::mt19937					   rng(5);	 // engine (deterministic, reproducible with a fixed seed)
-		std::uniform_int_distribution<int> distWidth(static_cast<unsigned int>(m_ParticleRadius), s_CollisionRect.GetWidth() - static_cast<unsigned int>(m_ParticleRadius));
-		std::uniform_int_distribution<int> distHeight(static_cast<unsigned int>(m_ParticleRadius), s_CollisionRect.GetHeight() - static_cast<unsigned int>(m_ParticleRadius));
+		std::mt19937					   rng(5);
+		std::uniform_int_distribution<int> distWidth(static_cast<int>(m_ParticleRadius), s_CollisionRect.GetWidth() - static_cast<int>(m_ParticleRadius));
+		std::uniform_int_distribution<int> distHeight(static_cast<int>(m_ParticleRadius), s_CollisionRect.GetHeight() - static_cast<int>(m_ParticleRadius));
 		for (int i = 0; i < m_NumParticles; ++i)
 		{
 			m_Particles.emplace_back(Physics::Phys2D::position{s_CollisionRect.TopLeft()} + Physics::Phys2D::d_position{distWidth(rng), distHeight(rng)});
