@@ -56,7 +56,8 @@ private:
 	[[nodiscard]] static float			 SmoothingKernelDerivative(const float radius, const Physics::Scalars::distance distance);
 	[[nodiscard]] static float			 SharpSmoothingKernel(const float radius, const Physics::Scalars::distance distance);
 	[[nodiscard]] static float			 SharpSmoothingKernelDerivative(const float radius, const Physics::Scalars::distance distance);
-	[[nodiscard]] Physics::Phys2D::force CalculatePressureForce(const Physics::Phys2D::position& pos) const;
+	[[nodiscard]] Physics::Phys2D::force CalculatePressureForce(const Particle& pos) const;
+	[[nodiscard]] float					 CalculateSharedPressure(Physics::Scalars::density density1, Physics::Scalars::density density2) const;
 	float								 ConvertDensityToPressure(const Physics::Scalars::density density) const;
 
 	void  SetDensityRadius_mm(float mm);

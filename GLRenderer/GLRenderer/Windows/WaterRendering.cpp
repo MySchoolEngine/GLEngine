@@ -300,19 +300,15 @@ void C_WaterRendering::Simulate()
 				particle.Velocity += Physics::Constants::Phys2D::g * t;
 			if (particle.LocalDensity != Physics::Scalars::density{0.f})
 			{
-				const Physics::Phys2D::force pressureForce = CalculatePressureForce(particle.Position);
+				const Physics::Phys2D::force pressureForce = CalculatePressureForce(particle);
 				netPressureForce += pressureForce;
 				totalPressureForceMagnitude += glm::length(pressureForce.get());
-				particle.Velocity += Physics::Phys2D::velocity{pressureForce.get() / particle.LocalDensity.get() * t.get()};
+				particle.Velocity += Physics::Phys2D::velocity{pressureForce.get() * t.get()};
 			}
 		}
 
-		// CalculatePressureForce uses the neighbour's density only (not a symmetric p_i/rho_i^2 + p_j/rho_j^2 term),
-		// so pairwise forces don't cancel exactly even over this frame's frozen snapshot - only when every
-		// interacting pair happens to share the same density. Expect a non-trivial residual whenever density
-		// varies across particles (falling/splashing/settling); this tolerance is intentionally loose and only
-		// guards against gross, order-dependent violations (see the pass-ordering regression this was added for).
-		constexpr float momentumResidualTolerance = 0.5f;
+		// pair forces are symmetric (p_i/rho_i^2 + p_j/rho_j^2) and masses equal, so only float rounding should remain
+		constexpr float momentumResidualTolerance = 1e-3f;
 		GLE_ASSERT(glm::length(netPressureForce.get()) <= momentumResidualTolerance * totalPressureForceMagnitude,
 				   "Pressure forces don't sum close to zero (net {} vs total magnitude {}) - check Simulate() pass ordering", glm::length(netPressureForce.get()),
 				   totalPressureForceMagnitude);
@@ -567,23 +563,27 @@ float C_WaterRendering::GetDensityRadius_mm() const
 }
 
 //=================================================================================
-Physics::Phys2D::force C_WaterRendering::CalculatePressureForce(const Physics::Phys2D::position& pos) const
+Physics::Phys2D::force C_WaterRendering::CalculatePressureForce(const Particle& particle) const
 {
 	using Physics::Scalars::distanceLiterals::operator""_m;
 	Physics::Phys2D::force pressureForce{0, 0};
 	if constexpr (s_UseGrid)
 	{
-		m_Grid.ForEachInRadius(pos.get(), m_Particles, [&](const Particle& particle, float distance) {
-			const auto localDensity = particle.LocalDensity;
+		m_Grid.ForEachInRadius(particle.Position.get(), m_Particles, [&](const Particle& otherParticle, float distance) {
+			const auto localDensity = otherParticle.LocalDensity;
 			if (localDensity < Physics::Scalars::density{1e-4f})
 			{
 				return;
 			}
 			if (distance == 0.0)
 				return;
-			const glm::vec2 dir	  = (particle.Position.get() - pos.get()) / distance;
+			const glm::vec2 dir			   = (otherParticle.Position.get() - particle.Position.get()) / distance;
 			const float		slope		   = SharpSmoothingKernelDerivative(GetDensityRadius_mm(), Physics::Scalars::distance{distance});
-			pressureForce += Physics::Phys2D::force{ConvertDensityToPressure(localDensity) * dir * slope * m_ParticleMass.get() / localDensity.get()};
+
+			// Monaghan
+			const auto MonaghanNormalization = ConvertDensityToPressure(localDensity) / std::pow(localDensity.get(), 2.0f)
+											   + ConvertDensityToPressure(particle.LocalDensity) / std::pow(particle.LocalDensity.get(), 2.0f);
+			pressureForce += Physics::Phys2D::force{dir * slope * m_ParticleMass.get() * MonaghanNormalization};
 		});
 	}
 	else
@@ -595,15 +595,26 @@ Physics::Phys2D::force C_WaterRendering::CalculatePressureForce(const Physics::P
 			{
 				continue;
 			}
-			const auto distance = Physics::Phys2D::getDistance(m_Particles[i].Position, pos); // kept in pixels/mm scale to match the kernel's normalization
+			const auto distance = Physics::Phys2D::getDistance(m_Particles[i].Position, particle.Position); // kept in pixels/mm scale to match the kernel's normalization
 			if (distance == 0.0_m)
 				continue;
-			const glm::vec2 dir	  = (m_Particles[i].Position.get() - pos.get()) / distance.get();
+			const glm::vec2 dir			   = (m_Particles[i].Position.get() - particle.Position.get()) / distance.get();
 			const float		slope		   = SharpSmoothingKernelDerivative(GetDensityRadius_mm(), distance);
-			pressureForce += Physics::Phys2D::force{ConvertDensityToPressure(localDensity) * dir * slope * m_ParticleMass.get() / localDensity.get()};
+
+			// Monaghan
+			const auto MonaghanNormalization = ConvertDensityToPressure(localDensity) / std::pow(localDensity.get(), 2.0f)
+											   + ConvertDensityToPressure(particle.LocalDensity) / std::pow(particle.LocalDensity.get(), 2.0f);
+			pressureForce += Physics::Phys2D::force{dir * slope * m_ParticleMass.get() * MonaghanNormalization};
 		}
 	}
 	return pressureForce;
+}
+
+//=================================================================================
+float C_WaterRendering::CalculateSharedPressure(Physics::Scalars::density density1, Physics::Scalars::density density2) const
+{
+	// see Particle-Based Fluid Simulation for Interactive Applications by Muller 2003
+	return (ConvertDensityToPressure(density1) + ConvertDensityToPressure(density2)) / 2.f;
 }
 
 //=================================================================================
