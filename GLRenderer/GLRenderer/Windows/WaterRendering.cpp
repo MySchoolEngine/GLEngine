@@ -478,10 +478,10 @@ void C_WaterRendering::Setup()
 
 		constexpr auto indirectBufferSize = static_cast<unsigned int>(sizeof(Renderer::IndirectDraw));
 		m_IndirectHandle				  = rrm.createBuffer(Renderer::BufferDescriptor{
-			 .size	= indirectBufferSize,
-			 .type	= Renderer::E_BufferType::DrawIndirect,
-			 .usage = Renderer::E_ResourceUsage::Immutable,
-		 });
+			.size  = indirectBufferSize,
+			.type  = Renderer::E_BufferType::DrawIndirect,
+			.usage = Renderer::E_ResourceUsage::Immutable,
+		});
 		renderer.SetBufferData(m_IndirectHandle, indirectBufferSize, &m_DrawCmd);
 	}
 
@@ -493,10 +493,10 @@ void C_WaterRendering::Setup()
 
 		const auto particlesBuffer = static_cast<unsigned int>(sizeof(Particle) * m_NumParticles);
 		m_ParticlesHandle		   = rrm.createBuffer(Renderer::BufferDescriptor{
-			 .size	= particlesBuffer,
-			 .type	= Renderer::E_BufferType::ShaderStorage,
-			 .usage = Renderer::E_ResourceUsage::Dynamic,
-		 });
+			.size  = particlesBuffer,
+			.type  = Renderer::E_BufferType::ShaderStorage,
+			.usage = Renderer::E_ResourceUsage::Dynamic,
+		});
 		renderer.SetBufferData(m_ParticlesHandle, particlesBuffer, m_Particles.data());
 	}
 }
