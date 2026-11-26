@@ -288,14 +288,43 @@ void C_WaterRendering::Simulate()
 
 		for (auto& particle : m_Particles)
 		{
+			particle.LocalDensity = GetLocalDensity(particle.Position);
+		}
+
+		Physics::Phys2D::force netPressureForce{0.f, 0.f};
+		float				   totalPressureForceMagnitude = 0.f;
+		for (auto& particle : m_Particles)
+		{
 			if (m_bGravitation)
 				// g is in m/s^2; scale to mm
 				particle.Velocity += Physics::Constants::Phys2D::g * t;
+			if (particle.LocalDensity != Physics::Scalars::density{0.f})
+			{
+				const Physics::Phys2D::force pressureForce = CalculatePressureForce(particle.Position);
+				netPressureForce += pressureForce;
+				totalPressureForceMagnitude += glm::length(pressureForce.get());
+				particle.Velocity += Physics::Phys2D::velocity{pressureForce.get() / particle.LocalDensity.get() * t.get()};
+			}
+		}
 
-			particle.LocalDensity		  = GetLocalDensity(particle.Position);
-			const Physics::Phys2D::force pressureForce = CalculatePressureForce(particle.Position);
-			particle.Velocity += Physics::Phys2D::velocity{pressureForce.get() * particle.LocalDensity.get()};
+		// CalculatePressureForce uses the neighbour's density only (not a symmetric p_i/rho_i^2 + p_j/rho_j^2 term),
+		// so pairwise forces don't cancel exactly even over this frame's frozen snapshot - only when every
+		// interacting pair happens to share the same density. Expect a non-trivial residual whenever density
+		// varies across particles (falling/splashing/settling); this tolerance is intentionally loose and only
+		// guards against gross, order-dependent violations (see the pass-ordering regression this was added for).
+		constexpr float momentumResidualTolerance = 0.5f;
+		GLE_ASSERT(glm::length(netPressureForce.get()) <= momentumResidualTolerance * totalPressureForceMagnitude,
+				   "Pressure forces don't sum close to zero (net {} vs total magnitude {}) - check Simulate() pass ordering", glm::length(netPressureForce.get()),
+				   totalPressureForceMagnitude);
+
+		for (auto& particle : m_Particles)
+		{
 			particle.Move(t);
+		}
+
+		for (auto& particle : m_Particles)
+		{
+			particle.Velocity = Physics::Phys2D::velocity{particle.Velocity.get() * 0.97f};
 		}
 
 		for (auto& particle : m_Particles)
