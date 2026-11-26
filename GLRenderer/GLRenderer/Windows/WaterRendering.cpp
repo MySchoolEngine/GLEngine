@@ -370,7 +370,7 @@ Physics::Scalars::density C_WaterRendering::GetLocalDensity(const Physics::Phys2
 
 	if constexpr (s_UseGrid)
 	{
-		m_Grid.ForEachInRadius(position.get(), GetDensityRadius_mm(), m_Particles, [&](const Particle& particle, float distance) {
+		m_Grid.ForEachInRadius(position.get(), m_Particles, [&](const Particle& particle, float distance) {
 			if (distance == 0.0)
 				return;
 			density += Physics::Scalars::density{m_ParticleMass.get() * SmoothingKernel(GetDensityRadius_mm(), Physics::Scalars::distance{distance})};
@@ -547,7 +547,7 @@ Physics::Phys2D::force C_WaterRendering::CalculatePressureForce(const Physics::P
 	Physics::Phys2D::force pressureForce{0, 0};
 	if constexpr (s_UseGrid)
 	{
-		m_Grid.ForEachInRadius(pos.get(), GetDensityRadius_mm(), m_Particles, [&](const Particle& particle, float distance) {
+		m_Grid.ForEachInRadius(pos.get(), m_Particles, [&](const Particle& particle, float distance) {
 			const auto localDensity = particle.LocalDensity;
 			if (localDensity < Physics::Scalars::density{1e-4f})
 			{

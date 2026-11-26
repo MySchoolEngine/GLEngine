@@ -20,7 +20,7 @@ using Grid = HashGrid2D<&Particle::Position>;
 std::vector<std::uint32_t> CollectInRadius(const Grid& grid, const std::vector<Particle>& particles, const glm::vec2& point, float radius)
 {
 	std::vector<std::uint32_t> visited;
-	grid.ForEachInRadius(point, radius, particles,
+	grid.ForEachInRadius(point, particles,
 						 [&visited, &particles](const Particle& object, float distance) { visited.push_back(static_cast<std::uint32_t>(&object - particles.data())); });
 	std::sort(visited.begin(), visited.end());
 	return visited;

@@ -117,7 +117,7 @@ template <class HashFn, bool deduplicate> static void BM_HashGrid_ForEachInRadiu
 	for (auto _ : state)
 	{
 		for (const auto& point : queryPoints)
-			grid.ForEachInRadius<deduplicate>(point, queryRadius, particles, [&visited](const Particle&, float) { ++visited; });
+			grid.ForEachInRadius<deduplicate>(point, particles, [&visited](const Particle&, float) { ++visited; });
 	}
 	benchmark::DoNotOptimize(visited);
 	state.SetItemsProcessed(state.iterations() * static_cast<int64_t>(queryPoints.size()));
@@ -152,7 +152,7 @@ template <class HashFn> static void BM_HashGrid_ForEachInRadius_Large(benchmark:
 	for (auto _ : state)
 	{
 		for (const auto& point : queryPoints)
-			grid.ForEachInRadius(point, queryRadius, particles, [&visited](const Particle&, float) { ++visited; });
+			grid.ForEachInRadius(point, particles, [&visited](const Particle&, float) { ++visited; });
 	}
 	benchmark::DoNotOptimize(visited);
 	state.SetItemsProcessed(state.iterations() * static_cast<int64_t>(queryPoints.size()));
