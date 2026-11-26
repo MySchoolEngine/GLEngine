@@ -85,10 +85,7 @@ RTTR_REGISTRATION
 			rttr::policy::prop::as_reference_wrapper,
 			RegisterMetaclass<MetaGUI::Checkbox>(),
 			RegisterMetamember<UI::Checkbox::Name>("Apply gravitation"))
-		.property("RandomSpawn", &C_WaterRendering::m_bRandomSpawn)(
-			rttr::policy::prop::as_reference_wrapper,
-			RegisterMetaclass<MetaGUI::Checkbox>(),
-			RegisterMetamember<UI::Checkbox::Name>("Random spawn"));
+		;
 }
 // clang-format on
 
@@ -123,7 +120,6 @@ C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C
 	, m_bRunSimulation(false)
 	, m_bGravitation(false)
 	, m_bScheduledSetup(true)
-	, m_bRandomSpawn(false)
 {
 	auto&					   renderer = Core::C_Application::Get().GetActiveRenderer();
 	Renderer::ResourceManager& rrm		= renderer.GetRM();
@@ -422,32 +418,15 @@ void C_WaterRendering::Setup()
 	m_Particles.clear();
 	m_Particles.reserve(m_NumParticles);
 
-	constexpr float padding		 = 5.f;
-	constexpr auto	center		 = s_Dimensions / 2u;
-	const auto		completeSize = 10.f * m_ParticleRadius * 2.f + 9.f * glm::vec2{padding, padding};
-	const auto		topLeft		 = glm::uvec2{glm::ivec2{center} + glm::ivec2{-completeSize.x, completeSize.y} / 2};
-	const auto		ParticleSize = glm::vec2{padding + m_ParticleRadius * 2.f, padding + m_ParticleRadius * 2.f};
-
-	if (m_bRandomSpawn)
+	// randomly spread particles inside the rect
+	std::mt19937					   rng(5);
+	std::uniform_int_distribution<int> distWidth(static_cast<int>(m_ParticleRadius), s_CollisionRect.GetWidth() - static_cast<int>(m_ParticleRadius));
+	std::uniform_int_distribution<int> distHeight(static_cast<int>(m_ParticleRadius), s_CollisionRect.GetHeight() - static_cast<int>(m_ParticleRadius));
+	for (int i = 0; i < m_NumParticles; ++i)
 	{
-		std::mt19937					   rng(5);
-		std::uniform_int_distribution<int> distWidth(static_cast<int>(m_ParticleRadius), s_CollisionRect.GetWidth() - static_cast<int>(m_ParticleRadius));
-		std::uniform_int_distribution<int> distHeight(static_cast<int>(m_ParticleRadius), s_CollisionRect.GetHeight() - static_cast<int>(m_ParticleRadius));
-		for (int i = 0; i < m_NumParticles; ++i)
-		{
-			m_Particles.emplace_back(Physics::Phys2D::position{s_CollisionRect.TopLeft()} + Physics::Phys2D::d_position{distWidth(rng), distHeight(rng)});
-		}
+		m_Particles.emplace_back(Physics::Phys2D::position{s_CollisionRect.TopLeft()} + Physics::Phys2D::d_position{distWidth(rng), distHeight(rng)});
 	}
-	else
-	{
-		for (int i = 0; i < m_NumParticles; ++i)
-		{
-			const int line	 = i / 10;
-			const int column = i % 10;
 
-			m_Particles.emplace_back(Physics::Phys2D::position{topLeft} + Physics::Phys2D::d_position{ParticleSize.x * column, ParticleSize.y * line});
-		}
-	}
 	if constexpr (s_UseGrid)
 		m_Grid.Update(m_Particles, GetDensityRadius_mm());
 

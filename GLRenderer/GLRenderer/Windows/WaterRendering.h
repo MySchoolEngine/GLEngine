@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <Renderer/Render/IndirectDraw.h>
 #include <Renderer/Renderer2D.h>
@@ -92,7 +92,6 @@ private:
 	Physics::Scalars::mass				 m_ParticleMass;
 	bool								 m_bRunSimulation;
 	bool								 m_bGravitation;
-	bool								 m_bRandomSpawn;
 	mutable bool						 m_bScheduledSetup;
 	mutable ::Utils::HighResolutionTimer m_Timer;
 };
