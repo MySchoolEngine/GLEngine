@@ -29,6 +29,7 @@ public:
 	void			   RequestDestroy() override;
 	[[nodiscard]] bool CanDestroy() const override;
 	void			   Update() override;
+	void			   AddParticle(Physics::Phys2D::position position);
 
 	RTTR_ENABLE();
 	RTTR_REGISTRATION_FRIEND;
@@ -49,6 +50,7 @@ private:
 	void					  Simulate();
 	void					  Collision(Particle& particle, const Physics::Scalars::time_type t);
 	void					  Setup();
+	void					  UpdateIndirectHandle(Renderer::I_Renderer& renderer);
 	Physics::Scalars::density GetLocalDensity(const Particle& samplingParticle) const;
 	Physics::Scalars::density GetLocalDensity(const Physics::Phys2D::position& position) const;
 

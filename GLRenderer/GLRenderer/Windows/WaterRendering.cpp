@@ -28,6 +28,11 @@
 
 #include <Utils/StdVectorUtils.h>
 
+#include <IconsFontAwesome6.h>
+
+static constexpr int s_MaxParticles = 1000;
+
+
 // clang-format off
 RTTR_REGISTRATION
 {
@@ -40,7 +45,7 @@ RTTR_REGISTRATION
 			RegisterMetaclass<MetaGUI::SliderInt>(),
 			RegisterMetamember<UI::SliderInt::Name>("Num particles:"),
 			RegisterMetamember<UI::SliderInt::Min>(1),
-			RegisterMetamember<UI::SliderInt::Max>(1000))
+			RegisterMetamember<UI::SliderInt::Max>(s_MaxParticles))
 		.property("SmoothingDistance", &C_WaterRendering::m_DensityRadius)(
 			rttr::policy::prop::as_reference_wrapper,
 			RegisterMetaclass<MetaGUI::Slider>(),
@@ -99,10 +104,31 @@ static constexpr glm::uvec2 s_Dimensions{800, 600};
 static constexpr bool		s_indexed = false;
 static const std::array		s_Planes  = {
 	 Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{0.5f, 0.5f}), .Position = {200, 200}},
-	 Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{-0.5f, 0.5f}), .Position = {s_Dimensions.x - 200, 200}},
-	 // Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{0, 1.f}), .Position = {0, 200}}
+	Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{-0.5f, 0.5f}), .Position = {s_Dimensions.x - 200, 200}},
+	// Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{0, 1.f}), .Position = {0, 200}}
 };
-static constexpr Core::S_Rect s_CollisionRect{20, 20, s_Dimensions.x - 40, s_Dimensions.y - 40};
+
+
+//=================================================================================
+class C_WaterTool final : public GUI::I_ImageViewerTool {
+public:
+	C_WaterTool(C_WaterRendering& rendering)
+		: m_WaterRendering(rendering)
+	{
+	}
+	const char* GetName() const override { return "WaterTool"; }
+	const char* GetIcon() const override { return ICON_FA_DROPLET; }
+
+	void OnUpdate(const GUI::S_ToolInput& input, GUI::C_ImageViewer& viewer) override
+	{
+		// UVInImage is normalized 0..1; particle positions live in the sim's pixel space (s_Dimensions).
+		if (input.bLeftDown)
+			m_WaterRendering.AddParticle(Physics::Phys2D::position{input.UVInImage.x * s_Dimensions.x, (1.f - input.UVInImage.y) * s_Dimensions.y});
+	}
+
+private:
+	C_WaterRendering& m_WaterRendering;
+};
 
 //=================================================================================
 C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C_GLDevice& device)
@@ -120,6 +146,7 @@ C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C
 	, m_bRunSimulation(false)
 	, m_bGravitation(false)
 	, m_bScheduledSetup(true)
+	, m_bScheduledIndirectCmdUpdate(false)
 {
 	auto&					   renderer = Core::C_Application::Get().GetActiveRenderer();
 	Renderer::ResourceManager& rrm		= renderer.GetRM();
@@ -212,6 +239,7 @@ C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C
 	m_Image.SetSize(s_Dimensions);
 	m_Image.AddOverlay(m_WorldOverlay, true);
 	m_Image.ShowLayers(true);
+	m_Image.SetActiveTool(m_Image.AddTool(std::make_unique<C_WaterTool>(*this))); // the image dies with this window so reference will be cleared as well
 
 	m_RenderInterface
 		= std::make_unique<C_RenderInterface>(Shaders::C_ShaderManager::Instance(), Textures::C_TextureUnitManger::Instance(), dynamic_cast<C_OGLRenderer&>(renderer));
@@ -235,6 +263,17 @@ void C_WaterRendering::DrawComponents() const
 		{
 			m_Timer.reset();
 		}
+	}
+}
+
+//=================================================================================
+void C_WaterRendering::AddParticle(Physics::Phys2D::position position)
+{
+	if (m_NumParticles <= s_MaxParticles)
+	{
+		m_NumParticles++;
+		m_Particles.emplace_back(Particle{position, Physics::Phys2D::velocity{0.f}, Physics::Scalars::density{0}, {}});
+		m_bScheduledIndirectCmdUpdate = true;
 	}
 }
 
@@ -438,6 +477,15 @@ void C_WaterRendering::Setup()
 	auto&					   renderer = Core::C_Application::Get().GetActiveRenderer();
 	Renderer::ResourceManager& rrm		= renderer.GetRM();
 	{
+		UpdateIndirectHandle(renderer);
+	}
+
+	}
+
+//=================================================================================
+void C_WaterRendering::UpdateIndirectHandle(Renderer::I_Renderer& renderer)
+{
+	Renderer::ResourceManager& rrm = renderer.GetRM();
 		if (m_IndirectHandle)
 		{
 			rrm.destroyBuffer(m_IndirectHandle);
@@ -626,10 +674,17 @@ bool C_WaterRendering::CanDestroy() const
 //=================================================================================
 void C_WaterRendering::Update()
 {
+	auto& renderer = Core::C_Application::Get().GetActiveRenderer();
+
 	if (m_bScheduledSetup)
 	{
 		Setup();
 		m_bScheduledSetup = false;
+	}
+
+	if (m_bScheduledIndirectCmdUpdate)
+	{
+		UpdateIndirectHandle(renderer);
 	}
 
 	if (m_bRunSimulation)
@@ -663,13 +718,12 @@ void C_WaterRendering::Update()
 		});
 		if (!s_SimulateOnGPU)
 		{
-			auto&	   renderer		   = Core::C_Application::Get().GetActiveRenderer();
 			const auto particlesBuffer = static_cast<unsigned int>(sizeof(Particle) * m_NumParticles);
 			renderer.SetBufferData(m_ParticlesHandle, particlesBuffer, m_Particles.data());
 		}
 	}
 
-	auto& renderer = dynamic_cast<C_OGLRenderer&>(Core::C_Application::Get().GetActiveRenderer());
+	auto& GLRenderer = dynamic_cast<C_OGLRenderer&>(renderer);
 	m_FBO->Bind<E_FramebufferTarget::Draw>();
 	renderer.AddCommand(std::make_unique<Commands::C_GLClear>(Commands::C_GLClear::E_ClearBits::Color | Commands::C_GLClear::E_ClearBits::Depth));
 	renderer.AddCommand(std::make_unique<Commands::C_GLViewport>(Renderer::C_Viewport(0, 0, s_Dimensions)));
@@ -678,7 +732,7 @@ void C_WaterRendering::Update()
 		.shaderName = "fluidDensity",
 		.shaderSetup =
 			[&](Shaders::C_ShaderProgram& shader) {
-				auto& glRM	 = renderer.GetRMGR();
+				auto& glRM	 = GLRenderer.GetRMGR();
 				auto* buffer = glRM.GetBuffer(m_ParticlesHandle);
 				buffer->BindBase(5);
 				shader.SetUniform("numParticles", m_NumParticles);

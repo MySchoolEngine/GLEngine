@@ -34,6 +34,7 @@ project "GLRenderer"
 		"../%{IncludeDir.fmt}",
 		"%{wks.location}/%{IncludeDir.slot_map}",
 		"%{wks.location}/%{IncludeDir.entt}",
+		"%{wks.location}/%{IncludeDir.IconFontCppHeaders}", -- temporary
 	}
 
 	links 
