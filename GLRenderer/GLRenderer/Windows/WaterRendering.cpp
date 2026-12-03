@@ -18,6 +18,7 @@
 
 #include <Editor/Editors/Image/Tools/BrickGenerator.h>
 
+#include <GUI/Tools/RectTool.h>
 #include <GUI/ReflectionGUI.h>
 
 #include <Physics/2D/Plane2D.h>
@@ -136,6 +137,7 @@ C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C
 	, m_Image({})
 	, m_DrawCmd()
 	, m_OverlayStorage(s_Dimensions.x, s_Dimensions.y, 4)
+	, m_WaterContainer(20, 20, s_Dimensions.x - 40, s_Dimensions.y - 40)
 	, m_NumParticles(500)
 	, m_DensityRadius(100.0_mm)
 	, m_PressureMultiplier(500.f)
@@ -146,6 +148,7 @@ C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C
 	, m_bRunSimulation(false)
 	, m_bGravitation(false)
 	, m_bScheduledSetup(true)
+	, m_bScheduledOverlayRedraw(false)
 	, m_bScheduledIndirectCmdUpdate(false)
 {
 	auto&					   renderer = Core::C_Application::Get().GetActiveRenderer();
@@ -194,20 +197,7 @@ C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C
 		m_WorldOverlay = rrm.createTexture(waterOverlayDef);
 		// renderer.SetTextureSampler(m_WorldOverlay, gpuSamplerHandle);
 
-
-		C_TextureView view(&m_OverlayStorage);
-		view.EnableBlending(true);
-
-		// for (const auto& plane : s_Planes)
-		// {
-		// 	C_PhysicsRenderer::Render(view, plane, Colours::white);
-		// }
-		C_PhysicsRenderer::Render(view, s_CollisionRect, Colours::white);
-		// C_CPURasterizer rasterizer(view);
-		// rasterizer.DrawLine(Colours::white, glm::ivec2{400, 0}, glm::ivec2{0, 400}, true);
-		// rasterizer.DrawLine(Colours::white, glm::ivec2{400, 0}, glm::ivec2{s_Dimensions.x-1, 400}, true);
-		// rasterizer.DrawLine(Colours::white, glm::ivec2{0, 400}, glm::ivec2{ s_Dimensions.x-1, 400}, true);
-		renderer.SetTextureData(m_WorldOverlay, m_OverlayStorage);
+		RedrawOverlay(renderer);
 	}
 
 	// FBO
@@ -239,7 +229,18 @@ C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C
 	m_Image.SetSize(s_Dimensions);
 	m_Image.AddOverlay(m_WorldOverlay, true);
 	m_Image.ShowLayers(true);
+	m_Image.ShowToolbar(true);
 	m_Image.SetActiveTool(m_Image.AddTool(std::make_unique<C_WaterTool>(*this))); // the image dies with this window so reference will be cleared as well
+	m_Image.SetActiveTool(m_Image.AddTool(std::make_unique<GUI::C_RectTool>([&](const GUI::S_ToolRect& rect) {
+		// UVInImage is normalized 0..1, Y-down; m_WaterContainer lives in the same Y-up pixel space as particle.Position, so flip Y like C_WaterTool::OnUpdate does.
+		const float left   = rect.Min.x * s_Dimensions.x;
+		const float right  = rect.Max.x * s_Dimensions.x;
+		const float top	   = (1.f - rect.Max.y) * s_Dimensions.y;
+		const float bottom = (1.f - rect.Min.y) * s_Dimensions.y;
+
+		m_WaterContainer		  = Core::S_Rect{static_cast<int>(left), static_cast<int>(top), static_cast<unsigned int>(right - left), static_cast<unsigned int>(bottom - top)};
+		m_bScheduledOverlayRedraw = true;
+	}))); // the image dies with this window so reference will be cleared as well
 
 	m_RenderInterface
 		= std::make_unique<C_RenderInterface>(Shaders::C_ShaderManager::Instance(), Textures::C_TextureUnitManger::Instance(), dynamic_cast<C_OGLRenderer&>(renderer));
@@ -378,10 +379,10 @@ void C_WaterRendering::Collision(Particle& particle, const Physics::Scalars::tim
 	// calculate resulting vector
 
 	static const std::array Planes = {
-		Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{0.f, 1.f}), .Position = {0, s_CollisionRect.Top()}},
-		Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{0.f, -1.f}), .Position = {0, s_CollisionRect.Bottom()}},
-		Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{1.f, 0.f}), .Position = {s_CollisionRect.Left(), 0}},
-		Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{-1.f, 0.f}), .Position = {s_CollisionRect.Right(), 0}},
+		Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{0.f, 1.f}), .Position = {0, m_WaterContainer.Top()}},
+		Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{0.f, -1.f}), .Position = {0, m_WaterContainer.Bottom()}},
+		Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{1.f, 0.f}), .Position = {m_WaterContainer.Left(), 0}},
+		Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{-1.f, 0.f}), .Position = {m_WaterContainer.Right(), 0}},
 	};
 
 	bool collisionInLastIteration = true;
@@ -458,11 +459,11 @@ void C_WaterRendering::Setup()
 
 	// randomly spread particles inside the rect
 	std::mt19937					   rng(5);
-	std::uniform_int_distribution<int> distWidth(static_cast<int>(m_ParticleRadius), s_CollisionRect.GetWidth() - static_cast<int>(m_ParticleRadius));
-	std::uniform_int_distribution<int> distHeight(static_cast<int>(m_ParticleRadius), s_CollisionRect.GetHeight() - static_cast<int>(m_ParticleRadius));
+	std::uniform_int_distribution<int> distWidth(static_cast<int>(m_ParticleRadius), m_WaterContainer.GetWidth() - static_cast<int>(m_ParticleRadius));
+	std::uniform_int_distribution<int> distHeight(static_cast<int>(m_ParticleRadius), m_WaterContainer.GetHeight() - static_cast<int>(m_ParticleRadius));
 	for (int i = 0; i < m_NumParticles; ++i)
 	{
-		m_Particles.emplace_back(Physics::Phys2D::position{s_CollisionRect.TopLeft()} + Physics::Phys2D::d_position{distWidth(rng), distHeight(rng)});
+		m_Particles.emplace_back(Physics::Phys2D::position{m_WaterContainer.TopLeft()} + Physics::Phys2D::d_position{distWidth(rng), distHeight(rng)});
 	}
 
 	if constexpr (s_UseGrid)
@@ -479,7 +480,21 @@ void C_WaterRendering::Setup()
 		UpdateIndirectHandle(renderer);
 	}
 
+	{
+		if (m_ParticlesHandle)
+		{
+			rrm.destroyBuffer(m_ParticlesHandle);
+		}
+
+		const auto particlesBuffer = static_cast<unsigned int>(sizeof(Particle) * s_MaxParticles);
+		m_ParticlesHandle		   = rrm.createBuffer(Renderer::BufferDescriptor{
+			.size  = particlesBuffer,
+			.type  = Renderer::E_BufferType::ShaderStorage,
+			.usage = Renderer::E_ResourceUsage::Dynamic,
+		});
+		renderer.SetBufferData(m_ParticlesHandle, particlesBuffer, m_Particles.data());
 	}
+}
 
 //=================================================================================
 void C_WaterRendering::UpdateIndirectHandle(Renderer::I_Renderer& renderer)
@@ -498,28 +513,32 @@ void C_WaterRendering::UpdateIndirectHandle(Renderer::I_Renderer& renderer)
 		};
 
 		constexpr auto indirectBufferSize = static_cast<unsigned int>(sizeof(Renderer::IndirectDraw));
-		m_IndirectHandle				  = rrm.createBuffer(Renderer::BufferDescriptor{
-			.size  = indirectBufferSize,
-			.type  = Renderer::E_BufferType::DrawIndirect,
-			.usage = Renderer::E_ResourceUsage::Immutable,
-		});
-		renderer.SetBufferData(m_IndirectHandle, indirectBufferSize, &m_DrawCmd);
-	}
+	m_IndirectHandle				  = rrm.createBuffer(Renderer::BufferDescriptor{
+		.size  = indirectBufferSize,
+		.type  = Renderer::E_BufferType::DrawIndirect,
+		.usage = Renderer::E_ResourceUsage::Immutable,
+	});
+	renderer.SetBufferData(m_IndirectHandle, indirectBufferSize, &m_DrawCmd);
+}
 
-	{
-		if (m_ParticlesHandle)
-		{
-			rrm.destroyBuffer(m_ParticlesHandle);
-		}
+//=================================================================================
+void C_WaterRendering::RedrawOverlay(Renderer::I_Renderer& renderer)
+{
+	using namespace Renderer;
+	C_TextureView view(&m_OverlayStorage);
+	view.ClearColor({0.f, 0.f, 0.f, 0.f});
+	view.EnableBlending(true);
 
-		const auto particlesBuffer = static_cast<unsigned int>(sizeof(Particle) * m_NumParticles);
-		m_ParticlesHandle		   = rrm.createBuffer(Renderer::BufferDescriptor{
-			.size  = particlesBuffer,
-			.type  = Renderer::E_BufferType::ShaderStorage,
-			.usage = Renderer::E_ResourceUsage::Dynamic,
-		});
-		renderer.SetBufferData(m_ParticlesHandle, particlesBuffer, m_Particles.data());
-	}
+	// for (const auto& plane : s_Planes)
+	// {
+	// 	C_PhysicsRenderer::Render(view, plane, Colours::white);
+	// }
+	C_PhysicsRenderer::Render(view, m_WaterContainer, Colours::white);
+	// C_CPURasterizer rasterizer(view);
+	// rasterizer.DrawLine(Colours::white, glm::ivec2{400, 0}, glm::ivec2{0, 400}, true);
+	// rasterizer.DrawLine(Colours::white, glm::ivec2{400, 0}, glm::ivec2{s_Dimensions.x-1, 400}, true);
+	// rasterizer.DrawLine(Colours::white, glm::ivec2{0, 400}, glm::ivec2{ s_Dimensions.x-1, 400}, true);
+	renderer.SetTextureData(m_WorldOverlay, m_OverlayStorage);
 }
 
 //=================================================================================
@@ -684,6 +703,11 @@ void C_WaterRendering::Update()
 	if (m_bScheduledIndirectCmdUpdate)
 	{
 		UpdateIndirectHandle(renderer);
+	}
+
+	if (m_bScheduledOverlayRedraw)
+	{
+		RedrawOverlay(renderer);
 	}
 
 	if (m_bRunSimulation)

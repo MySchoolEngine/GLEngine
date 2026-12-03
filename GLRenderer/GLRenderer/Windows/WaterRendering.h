@@ -12,6 +12,8 @@
 #include <Physics/Acceleration/HashGrid.h>
 #include <Physics/Quantities.h>
 
+#include <Core/Math/Rect.h>
+
 #include <Utils/HighResolutionTimer.h>
 #include <Utils/Padding.h>
 
@@ -51,6 +53,7 @@ private:
 	void					  Collision(Particle& particle, const Physics::Scalars::time_type t);
 	void					  Setup();
 	void					  UpdateIndirectHandle(Renderer::I_Renderer& renderer);
+	void					  RedrawOverlay(Renderer::I_Renderer& renderer);
 	Physics::Scalars::density GetLocalDensity(const Particle& samplingParticle) const;
 	Physics::Scalars::density GetLocalDensity(const Physics::Phys2D::position& position) const;
 
@@ -84,6 +87,7 @@ private:
 	using T_Grid = Physics::Acceleration::HashGrid2D<&Particle::Position, decltype(::Utils::Szudzik_Hash)>;
 
 	std::vector<Particle>				 m_Particles;
+	Core::S_Rect						 m_WaterContainer;
 	T_Grid								 m_Grid;
 	int									 m_NumParticles;
 	Physics::Scalars::distance			 m_DensityRadius;
@@ -94,7 +98,9 @@ private:
 	Physics::Scalars::mass				 m_ParticleMass;
 	bool								 m_bRunSimulation;
 	bool								 m_bGravitation;
-	mutable bool						 m_bScheduledSetup;
+	mutable bool						 m_bScheduledSetup : 1;
+	mutable bool						 m_bScheduledOverlayRedraw : 1;
+	mutable bool						 m_bScheduledIndirectCmdUpdate : 1;
 	mutable ::Utils::HighResolutionTimer m_Timer;
 };
 } // namespace GLEngine::GLRenderer
