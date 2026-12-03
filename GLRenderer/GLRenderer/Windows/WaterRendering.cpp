@@ -433,7 +433,6 @@ Physics::Scalars::density C_WaterRendering::GetLocalDensity(const Physics::Phys2
 	if constexpr (s_UseGrid)
 	{
 		m_Grid.ForEachInRadius(position.get(), m_Particles, [&](const Particle& particle, float distance) {
-
 			density += Physics::Scalars::density{m_ParticleMass.get() * SmoothingKernel(GetDensityRadius_mm(), Physics::Scalars::distance{distance})};
 		});
 	}
@@ -618,8 +617,8 @@ Physics::Phys2D::force C_WaterRendering::CalculatePressureForce(const Particle& 
 			}
 			if (distance == 0.0)
 				return;
-			const glm::vec2 dir			   = (otherParticle.Position.get() - particle.Position.get()) / distance;
-			const float		slope		   = SharpSmoothingKernelDerivative(GetDensityRadius_mm(), Physics::Scalars::distance{distance});
+			const glm::vec2 dir	  = (otherParticle.Position.get() - particle.Position.get()) / distance;
+			const float		slope = SharpSmoothingKernelDerivative(GetDensityRadius_mm(), Physics::Scalars::distance{distance});
 
 			// Monaghan
 			const auto MonaghanNormalization = ConvertDensityToPressure(localDensity) / std::pow(localDensity.get(), 2.0f)
@@ -639,8 +638,8 @@ Physics::Phys2D::force C_WaterRendering::CalculatePressureForce(const Particle& 
 			const auto distance = Physics::Phys2D::getDistance(m_Particles[i].Position, particle.Position); // kept in pixels/mm scale to match the kernel's normalization
 			if (distance == 0.0_m)
 				continue;
-			const glm::vec2 dir			   = (m_Particles[i].Position.get() - particle.Position.get()) / distance.get();
-			const float		slope		   = SharpSmoothingKernelDerivative(GetDensityRadius_mm(), distance);
+			const glm::vec2 dir	  = (m_Particles[i].Position.get() - particle.Position.get()) / distance.get();
+			const float		slope = SharpSmoothingKernelDerivative(GetDensityRadius_mm(), distance);
 
 			// Monaghan
 			const auto MonaghanNormalization = ConvertDensityToPressure(localDensity) / std::pow(localDensity.get(), 2.0f)
