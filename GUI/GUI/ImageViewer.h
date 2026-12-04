@@ -2,6 +2,7 @@
 
 #include <GUI/GUIPart.h>
 #include <GUI/Tools/ImageViewerTool.h>
+#include <GUI/Tools/ToolbarButton.h>
 
 #include <Renderer/Resources/RenderResourceHandle.h>
 
@@ -41,6 +42,9 @@ public:
 	I_ImageViewerTool* GetMagnifierTool() const; // the built-in default tool, so code can switch back to it
 	void			   ShowToolbar(bool show = true);
 
+	// Action buttons: independent of active-tool selection, never steal it. Clicking just calls OnClick().
+	I_ToolbarButton* AddToolbarButton(std::unique_ptr<I_ToolbarButton> button); // appends; viewer owns it; returns the raw pointer to keep
+
 	// Zoom level (the built-in Magnifier tool drives this via wheel; exposed for status/UI purposes)
 	float GetZoom() const;
 	void  SetZoom(float zoom);
@@ -70,9 +74,13 @@ private:
 	I_ImageViewerTool*								m_MagnifierTool = nullptr; //< non-owning, points into m_Tools
 	bool											m_bShowToolbar	= false;
 
+	std::vector<std::unique_ptr<I_ToolbarButton>> m_ToolbarButtons; //< owns the action buttons
+
 	// Tracks the last frame's UV so any active tool's DragDeltaUV works regardless of which tool is active.
 	mutable ImVec2 m_PrevUVInImage		 = ImVec2(0.f, 0.f);
 	mutable bool   m_bPrevDragButtonDown = false;
+
+	bool DrawToolbarIcon(const char* icon, const char* tooltip, bool bHighlighted) const; // returns true if clicked this frame; shared by both tool and button toolbar rows
 
 	static void DrawLayerBox(Renderer::Handle<Renderer::Texture> handle, bool& show, Renderer::I_Renderer& activeRenderer);
 

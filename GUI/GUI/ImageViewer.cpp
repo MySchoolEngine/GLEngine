@@ -74,18 +74,25 @@ bool C_ImageViewer::Draw() const
 		for (const auto& tool : m_Tools)
 		{
 			ImGui::PushID(tool.get());
-			const bool bIsActive = tool.get() == m_ActiveTool;
-			if (bIsActive)
-				ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-			if (ImGui::Button(tool->GetIcon()))
+			if (DrawToolbarIcon(tool->GetIcon(), tool->GetName(), tool.get() == m_ActiveTool))
 				self.SetActiveTool(tool.get());
-			if (bIsActive)
-				ImGui::PopStyleColor();
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", tool->GetName());
 			ImGui::PopID();
-			ImGui::SameLine();
 		}
+
+		if (!m_ToolbarButtons.empty())
+		{
+			ImGui::SameLine();
+			ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
+			ImGui::SameLine();
+			for (const auto& button : m_ToolbarButtons)
+			{
+				ImGui::PushID(button.get());
+				if (DrawToolbarIcon(button->GetIcon(), button->GetName(), button->IsToggled()))
+					button->OnClick();
+				ImGui::PopID();
+			}
+		}
+
 		ImGui::NewLine();
 		ImGui::PopStyleVar();
 	}
@@ -272,6 +279,14 @@ I_ImageViewerTool* C_ImageViewer::AddTool(std::unique_ptr<I_ImageViewerTool> too
 }
 
 //=================================================================================
+I_ToolbarButton* C_ImageViewer::AddToolbarButton(std::unique_ptr<I_ToolbarButton> button)
+{
+	I_ToolbarButton* raw = button.get();
+	m_ToolbarButtons.push_back(std::move(button));
+	return raw;
+}
+
+//=================================================================================
 void C_ImageViewer::SetActiveTool(I_ImageViewerTool* tool)
 {
 	if (tool == nullptr || tool == m_ActiveTool)
@@ -315,6 +330,20 @@ float C_ImageViewer::GetZoom() const
 void C_ImageViewer::SetZoom(float zoom)
 {
 	m_Zoom = std::clamp(zoom, 1.f, 10.f);
+}
+
+//=================================================================================
+bool C_ImageViewer::DrawToolbarIcon(const char* icon, const char* tooltip, bool bHighlighted) const
+{
+	if (bHighlighted)
+		ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+	const bool bClicked = ImGui::Button(icon);
+	if (bHighlighted)
+		ImGui::PopStyleColor();
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", tooltip);
+	ImGui::SameLine();
+	return bClicked;
 }
 
 //=================================================================================
