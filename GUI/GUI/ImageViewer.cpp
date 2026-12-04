@@ -163,7 +163,7 @@ bool C_ImageViewer::Draw() const
 
 	// === minimap ===
 	// show only when zoomed and mouse over
-	if (isHovered && m_Zoom != 1.f)
+	if (isHovered && m_Zoom != 1.f && m_ActiveTool == m_MagnifierTool)
 	{
 		constexpr float offsetFromCorner = 10.f;
 		constexpr float maxWidth		 = 250.f;
