@@ -159,7 +159,7 @@ bool C_ImageViewer::Draw() const
 	}
 
 	if (m_ActiveTool)
-		m_ActiveTool->OnDrawOverlay(ImGui::GetCurrentWindow()->DrawList, ImRect(canvasScreenPos, canvasScreenPos + drawAreaSz));
+		m_ActiveTool->OnDrawOverlay(ImGui::GetCurrentWindow()->DrawList, ImRect(canvasScreenPos, canvasScreenPos + drawAreaSz), toolInput);
 
 	// === minimap ===
 	// show only when zoomed and mouse over

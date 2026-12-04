@@ -32,6 +32,6 @@ public:
 	virtual void OnUpdate(const S_ToolInput& input, C_ImageViewer& viewer) = 0;
 	virtual void OnActivated(C_ImageViewer& /*viewer*/) {}
 	virtual void OnDeactivated(C_ImageViewer& /*viewer*/) {}
-	virtual void OnDrawOverlay(ImDrawList* /*drawList*/, const ImRect& /*canvasScreenRect*/) {} // optional live preview, in screen space; most tools draw nothing
+	virtual void OnDrawOverlay(ImDrawList* /*drawList*/, const ImRect& /*canvasScreenRect*/, const S_ToolInput& /*input*/) {} // optional live preview, in screen space; most tools draw nothing. input is this frame's, same as just passed to OnUpdate
 };
 } // namespace GLEngine::GUI

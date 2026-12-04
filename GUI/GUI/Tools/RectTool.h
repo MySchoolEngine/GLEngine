@@ -23,7 +23,7 @@ public:
 	const char* GetIcon() const override;
 
 	void OnUpdate(const S_ToolInput& input, C_ImageViewer& viewer) override;
-	void OnDrawOverlay(ImDrawList* drawList, const ImRect& canvasScreenRect) override;
+	void OnDrawOverlay(ImDrawList* drawList, const ImRect& canvasScreenRect, const S_ToolInput& input) override;
 	void OnActivated(C_ImageViewer& viewer) override;
 	void OnDeactivated(C_ImageViewer& viewer) override;
 
@@ -32,7 +32,6 @@ private:
 	bool		 m_bDragging		   = false;
 	ImVec2		 m_DragStartInDrawArea = ImVec2(0.f, 0.f);
 	ImVec2		 m_DragStartInImage	   = ImVec2(0.f, 0.f);
-	ImVec2		 m_CurrentUVInDrawArea = ImVec2(0.f, 0.f);
 };
 
 } // namespace GLEngine::GUI

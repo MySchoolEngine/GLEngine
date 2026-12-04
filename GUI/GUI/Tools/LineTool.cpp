@@ -21,8 +21,6 @@ const char* C_LineTool::GetIcon() const
 //=================================================================================
 void C_LineTool::OnUpdate(const S_ToolInput& input, C_ImageViewer& /*viewer*/)
 {
-	m_CurrentUVInDrawArea = input.UVInDrawArea;
-
 	if (input.bLeftPressed)
 	{
 		m_bDragging			  = true;
@@ -44,13 +42,13 @@ void C_LineTool::OnUpdate(const S_ToolInput& input, C_ImageViewer& /*viewer*/)
 }
 
 //=================================================================================
-void C_LineTool::OnDrawOverlay(ImDrawList* drawList, const ImRect& canvasScreenRect)
+void C_LineTool::OnDrawOverlay(ImDrawList* drawList, const ImRect& canvasScreenRect, const S_ToolInput& input)
 {
 	if (!m_bDragging)
 		return;
 
 	const ImVec2 screenStart = Detail::ToScreen(m_DragStartInDrawArea, canvasScreenRect);
-	const ImVec2 screenEnd	 = Detail::ToScreen(m_CurrentUVInDrawArea, canvasScreenRect);
+	const ImVec2 screenEnd	 = Detail::ToScreen(input.UVInDrawArea, canvasScreenRect);
 	drawList->AddLine(screenStart, screenEnd, IM_COL32(255, 255, 0, 255));
 }
 

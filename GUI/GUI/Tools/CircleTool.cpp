@@ -22,8 +22,6 @@ const char* C_CircleTool::GetIcon() const
 //=================================================================================
 void C_CircleTool::OnUpdate(const S_ToolInput& input, C_ImageViewer& /*viewer*/)
 {
-	m_CurrentUVInDrawArea = input.UVInDrawArea;
-
 	if (input.bLeftPressed)
 	{
 		m_bDragging			  = true;
@@ -47,13 +45,13 @@ void C_CircleTool::OnUpdate(const S_ToolInput& input, C_ImageViewer& /*viewer*/)
 }
 
 //=================================================================================
-void C_CircleTool::OnDrawOverlay(ImDrawList* drawList, const ImRect& canvasScreenRect)
+void C_CircleTool::OnDrawOverlay(ImDrawList* drawList, const ImRect& canvasScreenRect, const S_ToolInput& input)
 {
 	if (!m_bDragging)
 		return;
 
 	const ImVec2 screenCenter = Detail::ToScreen(m_DragStartInDrawArea, canvasScreenRect);
-	const ImVec2 screenEdge	  = Detail::ToScreen(m_CurrentUVInDrawArea, canvasScreenRect);
+	const ImVec2 screenEdge	  = Detail::ToScreen(input.UVInDrawArea, canvasScreenRect);
 	const float	 dx			  = screenEdge.x - screenCenter.x;
 	const float	 dy			  = screenEdge.y - screenCenter.y;
 	drawList->AddCircle(screenCenter, std::sqrt(dx * dx + dy * dy), IM_COL32(255, 255, 0, 255));
