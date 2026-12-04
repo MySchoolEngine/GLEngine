@@ -18,8 +18,10 @@
 
 #include <Editor/Editors/Image/Tools/BrickGenerator.h>
 
-#include <GUI/Tools/RectTool.h>
 #include <GUI/ReflectionGUI.h>
+#include <GUI/Tools/DragPoint.h>
+#include <GUI/Tools/LambdaToolbarButton.h>
+#include <GUI/Tools/RectTool.h>
 
 #include <Physics/2D/Plane2D.h>
 #include <Physics/Constants.h>
@@ -31,8 +33,86 @@
 
 #include <IconsFontAwesome6.h>
 
+#include <algorithm>
+
 static constexpr int s_MaxParticles = 1000;
 
+
+namespace GLEngine::GLRenderer {
+
+
+static constexpr bool s_UseGrid = true;
+
+static constexpr bool		s_SimulateOnGPU = false;
+static constexpr glm::uvec2 s_Dimensions{800, 600};
+static constexpr bool		s_indexed = false;
+static const std::array		s_Planes  = {
+	Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{0.5f, 0.5f}), .Position = {200, 200}},
+	Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{-0.5f, 0.5f}), .Position = {s_Dimensions.x - 200, 200}},
+	// Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{0, 1.f}), .Position = {0, 200}}
+};
+//=================================================================================
+class C_WaterTool final : public GUI::I_ImageViewerTool {
+public:
+	C_WaterTool(C_WaterRendering& rendering)
+		: m_WaterRendering(rendering)
+	{
+	}
+	const char* GetName() const override { return "WaterTool"; }
+	const char* GetIcon() const override { return ICON_FA_DROPLET; }
+
+	void OnUpdate(const GUI::S_ToolInput& input, GUI::C_ImageViewer& viewer) override
+	{
+		// UVInImage is normalized 0..1; particle positions live in the sim's pixel space (s_Dimensions).
+		if (input.bLeftDown)
+			m_WaterRendering.AddParticle(Physics::Phys2D::position{input.UVInImage.x * s_Dimensions.x, (1.f - input.UVInImage.y) * s_Dimensions.y});
+	}
+
+private:
+	C_WaterRendering& m_WaterRendering;
+};
+//=================================================================================
+class C_WaterForceTool final : public GUI::I_ImageViewerTool {
+public:
+	C_WaterForceTool(C_WaterRendering& rendering)
+		: m_WaterRendering(rendering)
+		, m_Force(1.f)
+	{
+	}
+	const char* GetName() const override { return "WaterForceTool"; }
+	const char* GetIcon() const override { return ICON_FA_JEDI; }
+
+	void OnUpdate(const GUI::S_ToolInput& input, GUI::C_ImageViewer& viewer) override
+	{
+		// UVInImage is normalized 0..1; particle positions live in the sim's pixel space (s_Dimensions).
+		if (input.bLeftDown)
+			m_WaterRendering.ApplyLocalForce(Physics::Phys2D::position{input.UVInImage.x * s_Dimensions.x, (1.f - input.UVInImage.y) * s_Dimensions.y}, m_Force);
+
+		if (input.WheelDelta != 0.f)
+			m_Radius = std::clamp(m_Radius + input.WheelDelta, 1.f, 200.f);
+	}
+	void OnDrawOverlay(ImDrawList* drawList, const ImRect& canvasScreenRect, const GUI::S_ToolInput& input) override
+	{
+		if (!input.bHovered)
+			return;
+
+		const ImVec2 screenCenter = GUI::Detail::ToScreen(input.UVInDrawArea, canvasScreenRect);
+		drawList->AddCircle(screenCenter, m_Radius, IM_COL32(255, 255, 0, 255));
+	}
+
+	void DrawControls()
+	{
+		rttr::instance obj(*this);
+		GUI::DrawAllPropertyGUI(obj);
+	}
+
+	RTTR_REGISTRATION_FRIEND
+private:
+	C_WaterRendering& m_WaterRendering;
+	float			  m_Force;
+	float			  m_Radius = 20.f;
+};
+} // namespace GLEngine::GLRenderer
 
 // clang-format off
 RTTR_REGISTRATION
@@ -83,53 +163,22 @@ RTTR_REGISTRATION
 			RegisterMetamember<UI::Slider::Name>("Desired pressure:"),
 			RegisterMetamember<UI::Slider::Min>(0.001f),
 			RegisterMetamember<UI::Slider::Max>(0.01f))
-		.property("RunSimulation", &C_WaterRendering::m_bRunSimulation)(
-			rttr::policy::prop::as_reference_wrapper,
-			RegisterMetaclass<MetaGUI::Checkbox>(),
-			RegisterMetamember<UI::Checkbox::Name>("Run simulation"))
-		.property("ApplyGravitation", &C_WaterRendering::m_bGravitation)(
-			rttr::policy::prop::as_reference_wrapper,
-			RegisterMetaclass<MetaGUI::Checkbox>(),
-			RegisterMetamember<UI::Checkbox::Name>("Apply gravitation"))
 		;
+
+	
+	rttr::registration::class_<C_WaterForceTool>("C_WaterForceTool")
+		.property("PushForce", &C_WaterForceTool::m_Force)(
+			rttr::policy::prop::as_reference_wrapper,
+			RegisterMetaclass<MetaGUI::Slider>(),
+			RegisterMetamember<UI::Slider::Name>("Push force:"),
+			RegisterMetamember<UI::Slider::Min>(1.f),
+			RegisterMetamember<UI::Slider::Max>(100.f))
+	;
 }
 // clang-format on
 
 namespace GLEngine::GLRenderer {
 using Physics::Scalars::distanceLiterals::operator""_mm;
-
-static constexpr bool s_UseGrid = true;
-
-static constexpr bool		s_SimulateOnGPU = false;
-static constexpr glm::uvec2 s_Dimensions{800, 600};
-static constexpr bool		s_indexed = false;
-static const std::array		s_Planes  = {
-	 Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{0.5f, 0.5f}), .Position = {200, 200}},
-	Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{-0.5f, 0.5f}), .Position = {s_Dimensions.x - 200, 200}},
-	// Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{0, 1.f}), .Position = {0, 200}}
-};
-
-
-//=================================================================================
-class C_WaterTool final : public GUI::I_ImageViewerTool {
-public:
-	C_WaterTool(C_WaterRendering& rendering)
-		: m_WaterRendering(rendering)
-	{
-	}
-	const char* GetName() const override { return "WaterTool"; }
-	const char* GetIcon() const override { return ICON_FA_DROPLET; }
-
-	void OnUpdate(const GUI::S_ToolInput& input, GUI::C_ImageViewer& viewer) override
-	{
-		// UVInImage is normalized 0..1; particle positions live in the sim's pixel space (s_Dimensions).
-		if (input.bLeftDown)
-			m_WaterRendering.AddParticle(Physics::Phys2D::position{input.UVInImage.x * s_Dimensions.x, (1.f - input.UVInImage.y) * s_Dimensions.y});
-	}
-
-private:
-	C_WaterRendering& m_WaterRendering;
-};
 
 //=================================================================================
 C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C_GLDevice& device)
@@ -231,7 +280,18 @@ C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C
 	m_Image.ShowLayers(true);
 	m_Image.ShowToolbar(true);
 	m_Image.SetActiveTool(m_Image.AddTool(std::make_unique<C_WaterTool>(*this))); // the image dies with this window so reference will be cleared as well
-	m_Image.SetActiveTool(m_Image.AddTool(std::make_unique<GUI::C_RectTool>([&](const GUI::S_ToolRect& rect) {
+	m_Image.AddToolbarButton(std::make_unique<GUI::C_LambdaToolbarButton>(
+		"Simulate", [this] { return m_bRunSimulation ? ICON_FA_CIRCLE_PAUSE : ICON_FA_CIRCLE_PLAY; }, [this] { ToggleSimulation(); }, [this] { return m_bRunSimulation; }));
+	m_Image.AddToolbarButton(std::make_unique<GUI::C_LambdaToolbarButton>(
+		"Reset", [] { return ICON_FA_ROTATE_LEFT; },
+		[this] {
+			m_bRunSimulation = false;
+			m_bScheduledSetup = true;
+		},
+		[this] { return false; }));
+	m_Image.AddToolbarButton(std::make_unique<GUI::C_LambdaToolbarButton>(
+		"Apply gravitation", [] { return ICON_FA_EARTH_EUROPE; }, [this] { m_bGravitation = !m_bGravitation; }, [this] { return m_bGravitation; }));
+	m_Image.AddTool(std::make_unique<GUI::C_RectTool>([&](const GUI::S_ToolRect& rect) {
 		// UVInImage is normalized 0..1, Y-down; m_WaterContainer lives in the same Y-up pixel space as particle.Position, so flip Y like C_WaterTool::OnUpdate does.
 		const float left   = rect.Min.x * s_Dimensions.x;
 		const float right  = rect.Max.x * s_Dimensions.x;
@@ -240,7 +300,8 @@ C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C
 
 		m_WaterContainer		  = Core::S_Rect{static_cast<int>(left), static_cast<int>(top), static_cast<unsigned int>(right - left), static_cast<unsigned int>(bottom - top)};
 		m_bScheduledOverlayRedraw = true;
-	}))); // the image dies with this window so reference will be cleared as well
+	})); // the image dies with this window so reference will be cleared as well
+	m_ForceTool = dynamic_cast<C_WaterForceTool*>(m_Image.AddTool(std::make_unique<C_WaterForceTool>(*this)));
 
 	m_RenderInterface
 		= std::make_unique<C_RenderInterface>(Shaders::C_ShaderManager::Instance(), Textures::C_TextureUnitManger::Instance(), dynamic_cast<C_OGLRenderer&>(renderer));
@@ -250,6 +311,13 @@ C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C
 void C_WaterRendering::DrawComponents() const
 {
 	m_Image.Draw();
+	if (m_Image.GetActiveTool() == m_ForceTool)
+	{
+		ImGui::SameLine();
+		ImGui::BeginChild("ForceToolControls", ImVec2(100.0f, 0.0f), ImGuiChildFlags_AutoResizeY);
+		m_ForceTool->DrawControls();
+		ImGui::EndChild();
+	}
 	ImGui::Text("For the need of this simulation 10px == 1cm");
 	rttr::instance obj(*this);
 	auto		   changed = GUI::DrawAllPropertyGUI(obj);
@@ -276,6 +344,11 @@ void C_WaterRendering::AddParticle(Physics::Phys2D::position position)
 		m_Particles.emplace_back(Particle{position, Physics::Phys2D::velocity{0.f}, Physics::Scalars::density{0}, {}});
 		m_bScheduledIndirectCmdUpdate = true;
 	}
+}
+
+//=================================================================================
+void C_WaterRendering::ApplyLocalForce(Physics::Phys2D::position position, float force)
+{
 }
 
 //=================================================================================

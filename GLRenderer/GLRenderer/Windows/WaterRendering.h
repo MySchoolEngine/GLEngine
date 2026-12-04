@@ -23,6 +23,7 @@ namespace GLEngine::GLRenderer {
 class C_RenderInterface;
 class C_GLRendererInterface2D;
 class C_Framebuffer;
+class C_WaterForceTool;
 
 class C_WaterRendering : public GUI::C_Window {
 public:
@@ -33,8 +34,18 @@ public:
 	void			   Update() override;
 	void			   AddParticle(Physics::Phys2D::position position);
 
-	RTTR_ENABLE();
-	RTTR_REGISTRATION_FRIEND;
+	// for mouse clicks
+	void ApplyLocalForce(Physics::Phys2D::position position, float force);
+
+	void ToggleSimulation()
+	{
+		m_bRunSimulation = !m_bRunSimulation;
+		m_Timer.reset();
+	}
+	bool IsSimulating() const { return m_bRunSimulation; }
+
+	RTTR_ENABLE()
+	RTTR_REGISTRATION_FRIEND
 
 protected:
 	void DrawComponents() const override;
@@ -80,6 +91,8 @@ private:
 	Renderer::Handle<Renderer::Buffer>		 m_ParticlesHandle;
 	std::vector<Renderer::IndirectDraw>		 m_IndirectData;
 	Renderer::IndirectDraw					 m_DrawCmd;
+
+	C_WaterForceTool* m_ForceTool;
 
 	Renderer::Handle<Renderer::Texture>		 m_WorldOverlay;
 	Renderer::C_TextureViewStorageCPU<float> m_OverlayStorage;
