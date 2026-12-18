@@ -84,7 +84,7 @@ public:
 	}
 
 	/**
-	 * @brief Runs fnc for each object within radius specified in Update()
+	 * @brief Runs fnc for each object within radius specified in Update(). Read-only: objects are not mutated.
 	 * @tparam deduplicate If you do not care about duplicate visits (e.g. multiple grid cells in 3x3 radius can hash to same cellKey) you can save some performance
 	 * @param pos Center of the query
 	 * @param objects This class is not owning so this should be the same array as passed to Update()
@@ -92,6 +92,26 @@ public:
 	 */
 	template <bool deduplicate = true>
 	void ForEachInRadius(const glm::vec2& pos, std::span<const ObjectType> objects, const std::function<void(const ObjectType&, float)>& fnc) const
+	{
+		ForEachInRadiusImpl<deduplicate>(pos, objects, fnc);
+	}
+
+	/**
+	 * @brief Mutating overload of ForEachInRadius(). Non-const: if fnc moves an object, the grid is stale until the next Update().
+	 * @tparam deduplicate If you do not care about duplicate visits (e.g. multiple grid cells in 3x3 radius can hash to same cellKey) you can save some performance
+	 * @param pos Center of the query
+	 * @param objects This class is not owning so this should be the same array as passed to Update()
+	 * @param fnc Function to be executed for each object within radius
+	 */
+	template <bool deduplicate = true>
+	void ForEachInRadius(const glm::vec2& pos, std::span<ObjectType> objects, const std::function<void(ObjectType&, float)>& fnc)
+	{
+		ForEachInRadiusImpl<deduplicate>(pos, objects, fnc);
+	}
+
+private:
+	template <bool deduplicate, class SpanT, class Func>
+	void ForEachInRadiusImpl(const glm::vec2& pos, SpanT objects, const Func& fnc) const
 	{
 		if (m_SpatialLookup.size() == 0)
 			return;

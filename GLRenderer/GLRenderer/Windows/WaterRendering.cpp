@@ -349,6 +349,9 @@ void C_WaterRendering::AddParticle(Physics::Phys2D::position position)
 //=================================================================================
 void C_WaterRendering::ApplyLocalForce(Physics::Phys2D::position position, float force)
 {
+	m_Grid.ForEachInRadius(position.get(), m_Particles, [&](Particle& particle, float distance) {
+		const auto offset = particle.Position.get() - position.get();
+	});
 }
 
 //=================================================================================
