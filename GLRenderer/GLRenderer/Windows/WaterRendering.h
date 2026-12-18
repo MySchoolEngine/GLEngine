@@ -10,6 +10,7 @@
 #include <GUI/StrongTypeReflection.h>
 
 #include <Physics/Acceleration/HashGrid.h>
+#include <Physics/SPH/SmoothingFunctions.h>
 #include <Physics/Quantities.h>
 
 #include <Core/Math/Rect.h>
@@ -68,10 +69,6 @@ private:
 	Physics::Scalars::density GetLocalDensity(const Particle& samplingParticle) const;
 	Physics::Scalars::density GetLocalDensity(const Physics::Phys2D::position& position) const;
 
-	[[nodiscard]] static float			 SmoothingKernel(const float radius, Physics::Scalars::distance distance);
-	[[nodiscard]] static float			 SmoothingKernelDerivative(const float radius, const Physics::Scalars::distance distance);
-	[[nodiscard]] static float			 SharpSmoothingKernel(const float radius, const Physics::Scalars::distance distance);
-	[[nodiscard]] static float			 SharpSmoothingKernelDerivative(const float radius, const Physics::Scalars::distance distance);
 	[[nodiscard]] Physics::Phys2D::force CalculatePressureForce(const Particle& pos) const;
 	[[nodiscard]] float					 CalculateSharedPressure(Physics::Scalars::density density1, Physics::Scalars::density density2) const;
 	float								 ConvertDensityToPressure(const Physics::Scalars::density density) const;
@@ -91,6 +88,8 @@ private:
 	Renderer::Handle<Renderer::Buffer>		 m_ParticlesHandle;
 	std::vector<Renderer::IndirectDraw>		 m_IndirectData;
 	Renderer::IndirectDraw					 m_DrawCmd;
+
+	using SmoothingKernel = Physics::SPH2D::SharpSmoothingKernel;
 
 	C_WaterForceTool* m_ForceTool;
 

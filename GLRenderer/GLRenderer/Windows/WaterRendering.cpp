@@ -25,6 +25,7 @@
 
 #include <Physics/2D/Plane2D.h>
 #include <Physics/Constants.h>
+#include <Physics/SPH/SmoothingFunctions.h>
 
 #include <Core/Application.h>
 #include <Core/Math/Rect.h>
@@ -32,7 +33,6 @@
 #include <Utils/StdVectorUtils.h>
 
 #include <IconsFontAwesome6.h>
-
 #include <algorithm>
 
 static constexpr int s_MaxParticles = 1000;
@@ -507,7 +507,7 @@ Physics::Scalars::density C_WaterRendering::GetLocalDensity(const Physics::Phys2
 	if constexpr (s_UseGrid)
 	{
 		m_Grid.ForEachInRadius(position.get(), m_Particles, [&](const Particle& particle, float distance) {
-			density += Physics::Scalars::density{m_ParticleMass.get() * SmoothingKernel(GetDensityRadius_mm(), Physics::Scalars::distance{distance})};
+			density += Physics::Scalars::density{m_ParticleMass.get() * SmoothingKernel::Value(m_DensityRadius * 1000.f, Physics::Scalars::distance{distance})};
 		});
 	}
 	else
@@ -515,7 +515,7 @@ Physics::Scalars::density C_WaterRendering::GetLocalDensity(const Physics::Phys2
 		for (int i = 0; i < m_NumParticles; ++i)
 		{
 			const auto distance = Physics::Phys2D::getDistance(m_Particles[i].Position, position); // kept in pixels/mm scale to match the kernel's normalization
-			density += Physics::Scalars::density{m_ParticleMass.get() * SmoothingKernel(GetDensityRadius_mm(), distance)};
+			density += Physics::Scalars::density{m_ParticleMass.get() * SmoothingKernel::Value(m_DensityRadius * 1000.f, distance)};
 		}
 	}
 
@@ -622,53 +622,9 @@ Physics::Scalars::density C_WaterRendering::GetLocalDensity(const Particle& samp
 	for (const auto& particle : m_Particles)
 	{
 		const auto distance = Phys2D::getDistance(particle.Position, samplingParticle.Position); // kept in pixels/mm scale to match the kernel's normalization
-		density += Scalars::density{m_ParticleMass.get() * SharpSmoothingKernel(GetDensityRadius_mm(), distance)};
+		density += Scalars::density{m_ParticleMass.get() * SmoothingKernel::Value(m_DensityRadius * 1000.f, distance)};
 	}
 	return density;
-}
-
-//=================================================================================
-float C_WaterRendering::SmoothingKernel(const float radius, const Physics::Scalars::distance distance)
-{
-	// see Particle-Based Fluid Simulation for Interactive Applications by Muller 2003
-	// W_poly6, eq. 20 (2D normalization)
-	const auto	volume = (glm::pi<float>() * std::pow(radius, 8.f)) / 4.f;
-	const float val	   = std::max(0.f, radius * radius - distance.get() * distance.get());
-	return val * val * val / volume;
-}
-
-//=================================================================================
-float C_WaterRendering::SmoothingKernelDerivative(const float radius, const Physics::Scalars::distance distance)
-{
-	// see Particle-Based Fluid Simulation for Interactive Applications by Muller 2003
-	// derivative of W_poly6, eq. 20
-	if (distance.get() >= radius)
-		return 0;
-	const float val	  = std::max(0.f, radius * radius - distance.get() * distance.get());
-	const float scale = -24.f / (glm::pi<float>() * pow(radius, 8.f));
-	return scale * distance.get() * val * val; // minus to keep derivation positive
-}
-
-//=================================================================================
-float C_WaterRendering::SharpSmoothingKernel(const float radius, const Physics::Scalars::distance distance)
-{
-	// see Particle-Based Fluid Simulation for Interactive Applications by Muller 2003
-	// W_spiky, eq. 21 but 2D with (h-r)^2 instead of the paper's (h-r)^3
-	const float volume = (glm::pi<float>() * std::pow(radius, 4.f)) / 6.f;
-	const float value  = std::max(0.f, radius - distance.get());
-	return value * value / volume;
-}
-
-//=================================================================================
-float C_WaterRendering::SharpSmoothingKernelDerivative(const float radius, const Physics::Scalars::distance distance)
-{
-	// see Particle-Based Fluid Simulation for Interactive Applications by Muller 2003
-	// derivative of W_spiky, eq. 21 (see SharpSmoothingKernel)
-	if (distance.get() >= radius)
-		return 0;
-
-	const float scale = 12.f / (std::pow(radius, 4.f) * glm::pi<float>());
-	return (distance.get() - radius) * scale;
 }
 
 //=================================================================================
@@ -710,7 +666,7 @@ Physics::Phys2D::force C_WaterRendering::CalculatePressureForce(const Particle& 
 			if (distance == 0.0)
 				return;
 			const glm::vec2 dir	  = (otherParticle.Position.get() - particle.Position.get()) / distance;
-			const float		slope = SharpSmoothingKernelDerivative(GetDensityRadius_mm(), Physics::Scalars::distance{distance});
+			const float		slope = SmoothingKernel::Value(m_DensityRadius * 1000.f, Physics::Scalars::distance{distance});
 
 			// Monaghan
 			const auto MonaghanNormalization = ConvertDensityToPressure(localDensity) / std::pow(localDensity.get(), 2.0f)
@@ -731,7 +687,7 @@ Physics::Phys2D::force C_WaterRendering::CalculatePressureForce(const Particle& 
 			if (distance == 0.0_m)
 				continue;
 			const glm::vec2 dir	  = (m_Particles[i].Position.get() - particle.Position.get()) / distance.get();
-			const float		slope = SharpSmoothingKernelDerivative(GetDensityRadius_mm(), distance);
+			const float		slope = SmoothingKernel::Value(m_DensityRadius * 1000.f, distance);
 
 			// Monaghan
 			const auto MonaghanNormalization = ConvertDensityToPressure(localDensity) / std::pow(localDensity.get(), 2.0f)
