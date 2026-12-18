@@ -14,12 +14,15 @@
 #include <Renderer/Descriptors/TextureDescriptor.h>
 
 #include <GUI/ReflectionGUI.h>
+#include <GUI/Tools/LambdaToolbarButton.h>
 
 #include <Physics/Constants.h>
 
 #include <Core/Application.h>
 
 #include <Utils/StdVectorUtils.h>
+
+#include <IconsFontAwesome6.h>
 
 // clang-format off
 RTTR_REGISTRATION
@@ -124,6 +127,9 @@ C_RopeSimulation::C_RopeSimulation(const GUID guid, GUI::C_GUIManager& guiMGR, C
 	m_Image.SetSize(s_Dimensions);
 	m_Image.AddOverlay(m_WorldOverlay, true);
 	m_Image.ShowLayers(true);
+	m_Image.ShowToolbar(true);
+	m_Image.AddToolbarButton(std::make_unique<GUI::C_LambdaToolbarButton>(
+		"Simulate", [this] { return m_bRunSimulation ? ICON_FA_CIRCLE_PAUSE : ICON_FA_CIRCLE_PLAY; }, [this] { ToggleSimulation(); }, [this] { return m_bRunSimulation; }));
 
 	m_2DRenderInterfaceHandles = std::make_unique<C_GLRendererInterface2D>(s_Dimensions);
 

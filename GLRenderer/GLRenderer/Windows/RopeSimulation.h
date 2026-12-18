@@ -29,6 +29,13 @@ public:
 	[[nodiscard]] bool CanDestroy() const override;
 	void			   Update() override;
 
+	void ToggleSimulation()
+	{
+		m_bRunSimulation = !m_bRunSimulation;
+		m_Timer.reset();
+	}
+	bool IsSimulating() const { return m_bRunSimulation; }
+
 	RTTR_ENABLE();
 	RTTR_REGISTRATION_FRIEND;
 
