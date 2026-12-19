@@ -64,7 +64,9 @@ Sky model based on Mie/Rayleigh phase functions — see the write-up comparing [
 *  Render graph & PSO cache - in progress, not yet driving all render paths
 *  Shadow mapping - implemented but unfinished/rough
 *  Vulkan renderer - WIP, build only validated on MSVC
-*  Water/fluid surface simulation - early/unfinished
+*  Water/fluid surface simulation - early/unfinished (postponed until compute shaders pipeline is finished)
+    *  **Particle-Based Fluid Simulation for Interactive Applications** — Müller, Charypar & Gross, SCA 2003. SPH-based fluid simulation (smoothing kernels, density/pressure forces). See `GLRenderer/GLRenderer/Windows/WaterRendering.cpp`.
+    *  **Smoothed Particle Hydrodynamics Techniques for the Physics Based Simulation of Fluids and Solids** — Koschier, Bender, Solenthaler & Teschner, Eurographics 2019 Tutorial. Cubic spline smoothing kernel. See `Physics/Physics/SPH/SmoothingFunctions.h`.
 *  Atmospheric renderer - radiance working ok-ish, but the irradiance term is wrong. This means a nice sky picture, but an inaccurate lighting model
 *  Skeletal animation - untested for a long time
 

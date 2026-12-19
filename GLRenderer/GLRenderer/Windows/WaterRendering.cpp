@@ -19,6 +19,9 @@
 #include <Editor/Editors/Image/Tools/BrickGenerator.h>
 
 #include <GUI/ReflectionGUI.h>
+#include <GUI/Tools/DragPoint.h>
+#include <GUI/Tools/LambdaToolbarButton.h>
+#include <GUI/Tools/RectTool.h>
 
 #include <Physics/2D/Plane2D.h>
 #include <Physics/Constants.h>
@@ -27,6 +30,88 @@
 #include <Core/Math/Rect.h>
 
 #include <Utils/StdVectorUtils.h>
+
+#include <IconsFontAwesome6.h>
+#include <algorithm>
+
+static constexpr int s_MaxParticles = 1000;
+
+
+namespace GLEngine::GLRenderer {
+
+
+static constexpr bool s_UseGrid = true;
+
+static constexpr bool		s_SimulateOnGPU = false;
+static constexpr glm::uvec2 s_Dimensions{800, 600};
+static constexpr bool		s_indexed = false;
+static const std::array		s_Planes  = {
+	Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{0.5f, 0.5f}), .Position = {200, 200}},
+	Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{-0.5f, 0.5f}), .Position = {s_Dimensions.x - 200, 200}},
+	// Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{0, 1.f}), .Position = {0, 200}}
+};
+//=================================================================================
+class C_WaterTool final : public GUI::I_ImageViewerTool {
+public:
+	C_WaterTool(C_WaterRendering& rendering)
+		: m_WaterRendering(rendering)
+	{
+	}
+	const char* GetName() const override { return "WaterTool"; }
+	const char* GetIcon() const override { return ICON_FA_DROPLET; }
+
+	void OnUpdate(const GUI::S_ToolInput& input, GUI::C_ImageViewer& viewer) override
+	{
+		// UVInImage is normalized 0..1; particle positions live in the sim's pixel space (s_Dimensions).
+		if (input.bLeftDown)
+			m_WaterRendering.AddParticle(Physics::Phys2D::position{input.UVInImage.x * s_Dimensions.x, (1.f - input.UVInImage.y) * s_Dimensions.y});
+	}
+
+private:
+	C_WaterRendering& m_WaterRendering;
+};
+//=================================================================================
+class C_WaterForceTool final : public GUI::I_ImageViewerTool {
+public:
+	C_WaterForceTool(C_WaterRendering& rendering)
+		: m_WaterRendering(rendering)
+		, m_Force(1.f)
+	{
+	}
+	const char* GetName() const override { return "WaterForceTool"; }
+	const char* GetIcon() const override { return ICON_FA_JEDI; }
+
+	void OnUpdate(const GUI::S_ToolInput& input, GUI::C_ImageViewer& viewer) override
+	{
+		// UVInImage is normalized 0..1; particle positions live in the sim's pixel space (s_Dimensions).
+		if (input.bLeftDown)
+			m_WaterRendering.ApplyLocalForce(Physics::Phys2D::position{input.UVInImage.x * s_Dimensions.x, (1.f - input.UVInImage.y) * s_Dimensions.y}, m_Force);
+
+		if (input.WheelDelta != 0.f)
+			m_Radius = std::clamp(m_Radius + input.WheelDelta, 1.f, 200.f);
+	}
+	void OnDrawOverlay(ImDrawList* drawList, const ImRect& canvasScreenRect, const GUI::S_ToolInput& input) override
+	{
+		if (!input.bHovered)
+			return;
+
+		const ImVec2 screenCenter = GUI::Detail::ToScreen(input.UVInDrawArea, canvasScreenRect);
+		drawList->AddCircle(screenCenter, m_Radius, IM_COL32(255, 255, 0, 255));
+	}
+
+	void DrawControls()
+	{
+		rttr::instance obj(*this);
+		GUI::DrawAllPropertyGUI(obj);
+	}
+
+	RTTR_REGISTRATION_FRIEND
+private:
+	C_WaterRendering& m_WaterRendering;
+	float			  m_Force;
+	float			  m_Radius = 20.f;
+};
+} // namespace GLEngine::GLRenderer
 
 // clang-format off
 RTTR_REGISTRATION
@@ -40,20 +125,20 @@ RTTR_REGISTRATION
 			RegisterMetaclass<MetaGUI::SliderInt>(),
 			RegisterMetamember<UI::SliderInt::Name>("Num particles:"),
 			RegisterMetamember<UI::SliderInt::Min>(1),
-			RegisterMetamember<UI::SliderInt::Max>(100))
+			RegisterMetamember<UI::SliderInt::Max>(s_MaxParticles))
 		.property("SmoothingDistance", &C_WaterRendering::m_DensityRadius)(
 			rttr::policy::prop::as_reference_wrapper,
 			RegisterMetaclass<MetaGUI::Slider>(),
-			RegisterMetamember<UI::Slider::Name>("Smoothing distance:"),
-			RegisterMetamember<UI::Slider::Min>(1.f),
-			RegisterMetamember<UI::Slider::Max>(100.f))
+			RegisterMetamember<UI::Slider::Name>("Smoothing distance[m]:"),
+			RegisterMetamember<UI::Slider::Min>(.1f),
+			RegisterMetamember<UI::Slider::Max>(10.f))
 		.property("PressureMultiplier", &C_WaterRendering::m_PressureMultiplier)(
 			rttr::policy::prop::as_reference_wrapper,
 			RegisterMetaclass<MetaGUI::Slider>(),
 			RegisterMetamember<UI::Slider::Name>("Pressure multiplier:"),
 			RegisterMetamember<UI::Slider::Min>(1.f),
-			RegisterMetamember<UI::Slider::Max>(500.f))
-		.property("DensityDivisor", &C_WaterRendering::m_DensityDivisor)(
+			RegisterMetamember<UI::Slider::Max>(4000.f))
+		.property("DensityDivisor", &C_WaterRendering::m_DensityDivisor)( // purely visual
 			rttr::policy::prop::as_reference_wrapper,
 			RegisterMetaclass<MetaGUI::Slider>(),
 			RegisterMetamember<UI::Slider::Name>("Density divisor:"),
@@ -75,30 +160,24 @@ RTTR_REGISTRATION
 			rttr::policy::prop::as_reference_wrapper,
 			RegisterMetaclass<MetaGUI::Slider>(),
 			RegisterMetamember<UI::Slider::Name>("Desired pressure:"),
+			RegisterMetamember<UI::Slider::Min>(0.0001f),
+			RegisterMetamember<UI::Slider::Max>(0.01f))
+		;
+
+	
+	rttr::registration::class_<C_WaterForceTool>("C_WaterForceTool")
+		.property("PushForce", &C_WaterForceTool::m_Force)(
+			rttr::policy::prop::as_reference_wrapper,
+			RegisterMetaclass<MetaGUI::Slider>(),
+			RegisterMetamember<UI::Slider::Name>("Push force:"),
 			RegisterMetamember<UI::Slider::Min>(1.f),
-			RegisterMetamember<UI::Slider::Max>(500.f))
-		.property("RunSimulation", &C_WaterRendering::m_bRunSimulation)(
-			rttr::policy::prop::as_reference_wrapper,
-			RegisterMetaclass<MetaGUI::Checkbox>(),
-			RegisterMetamember<UI::Checkbox::Name>("Run simulation"))
-		.property("ApplyGravitation", &C_WaterRendering::m_bGravitation)(
-			rttr::policy::prop::as_reference_wrapper,
-			RegisterMetaclass<MetaGUI::Checkbox>(),
-			RegisterMetamember<UI::Checkbox::Name>("Apply gravitation"));
+			RegisterMetamember<UI::Slider::Max>(100.f))
+	;
 }
 // clang-format on
 
 namespace GLEngine::GLRenderer {
-
-static constexpr bool		s_SimulateOnGPU = false;
-static constexpr glm::uvec2 s_Dimensions{800, 600};
-static constexpr bool		s_indexed = false;
-static const std::array		s_Planes  = {
-	 Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{0.5f, 0.5f}), .Position = {200, 200}},
-	 Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{-0.5f, 0.5f}), .Position = {s_Dimensions.x - 200, 200}},
-	 // Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{0, 1.f}), .Position = {0, 200}}
-};
-static constexpr Core::S_Rect s_CollisionRect{20, 20, s_Dimensions.x - 40, s_Dimensions.y - 40};
+using Physics::Scalars::distanceLiterals::operator""_mm;
 
 //=================================================================================
 C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C_GLDevice& device)
@@ -106,16 +185,19 @@ C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C
 	, m_Image({})
 	, m_DrawCmd()
 	, m_OverlayStorage(s_Dimensions.x, s_Dimensions.y, 4)
-	, m_NumParticles(100)
-	, m_DensityRadius(100.f)
+	, m_WaterContainer(20, 20, s_Dimensions.x - 40, s_Dimensions.y - 40)
+	, m_NumParticles(500)
+	, m_DensityRadius(100.0_mm)
 	, m_PressureMultiplier(500.f)
 	, m_DensityDivisor(6.25f)
 	, m_ParticleRadius(5.f)
-	, m_DesiredPressure(100.f)
+	, m_DesiredPressure(0.01f)
 	, m_ParticleMass(1.f)
 	, m_bRunSimulation(false)
 	, m_bGravitation(false)
 	, m_bScheduledSetup(true)
+	, m_bScheduledOverlayRedraw(false)
+	, m_bScheduledIndirectCmdUpdate(false)
 {
 	auto&					   renderer = Core::C_Application::Get().GetActiveRenderer();
 	Renderer::ResourceManager& rrm		= renderer.GetRM();
@@ -163,20 +245,7 @@ C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C
 		m_WorldOverlay = rrm.createTexture(waterOverlayDef);
 		// renderer.SetTextureSampler(m_WorldOverlay, gpuSamplerHandle);
 
-
-		C_TextureView view(&m_OverlayStorage);
-		view.EnableBlending(true);
-
-		// for (const auto& plane : s_Planes)
-		// {
-		// 	C_PhysicsRenderer::Render(view, plane, Colours::white);
-		// }
-		C_PhysicsRenderer::Render(view, s_CollisionRect, Colours::white);
-		// C_CPURasterizer rasterizer(view);
-		// rasterizer.DrawLine(Colours::white, glm::ivec2{400, 0}, glm::ivec2{0, 400}, true);
-		// rasterizer.DrawLine(Colours::white, glm::ivec2{400, 0}, glm::ivec2{s_Dimensions.x-1, 400}, true);
-		// rasterizer.DrawLine(Colours::white, glm::ivec2{0, 400}, glm::ivec2{ s_Dimensions.x-1, 400}, true);
-		renderer.SetTextureData(m_WorldOverlay, m_OverlayStorage);
+		RedrawOverlay(renderer);
 	}
 
 	// FBO
@@ -191,12 +260,12 @@ C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C
 		using namespace Renderer;
 		m_Pipeline = rrm.createPipeline(PipelineDescriptor{.primitiveType = E_RenderPrimitives::TriangleList,
 														   .blending	  = {BlendingDescriptor{.enable				= true,
-																							.blendColorFunction = E_BlendFunction::Add,
-																							.srcColorFactor		= E_BlendFactor::SourceAlpha,
-																							.dstColorFactor		= E_BlendFactor::InvSourceAlpha,
-																							.blendAlphaFunction = E_BlendFunction::Add, // todo
-																							.srcAlphaFactor		= E_BlendFactor::One,
-																							.dstAlphaFactor		= E_BlendFactor::Zero}},
+																								.blendColorFunction = E_BlendFunction::Add,
+																								.srcColorFactor		= E_BlendFactor::SourceAlpha,
+																								.dstColorFactor		= E_BlendFactor::InvSourceAlpha,
+																								.blendAlphaFunction = E_BlendFunction::Add, // todo
+																								.srcAlphaFactor		= E_BlendFactor::One,
+																								.dstAlphaFactor		= E_BlendFactor::Zero}},
 														   .bindingCount  = 1,
 														   .vertexInput	  = {{.binding = 0, .type = T_TypeShaderDataType_v<glm::vec3>}},
 														   .shader		  = "2D"});
@@ -208,6 +277,30 @@ C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C
 	m_Image.SetSize(s_Dimensions);
 	m_Image.AddOverlay(m_WorldOverlay, true);
 	m_Image.ShowLayers(true);
+	m_Image.ShowToolbar(true);
+	m_Image.SetActiveTool(m_Image.AddTool(std::make_unique<C_WaterTool>(*this))); // the image dies with this window so reference will be cleared as well
+	m_Image.AddToolbarButton(std::make_unique<GUI::C_LambdaToolbarButton>(
+		"Simulate", [this] { return m_bRunSimulation ? ICON_FA_CIRCLE_PAUSE : ICON_FA_CIRCLE_PLAY; }, [this] { ToggleSimulation(); }, [this] { return m_bRunSimulation; }));
+	m_Image.AddToolbarButton(std::make_unique<GUI::C_LambdaToolbarButton>(
+		"Reset", [] { return ICON_FA_ROTATE_LEFT; },
+		[this] {
+			m_bRunSimulation  = false;
+			m_bScheduledSetup = true;
+		},
+		[this] { return false; }));
+	m_Image.AddToolbarButton(std::make_unique<GUI::C_LambdaToolbarButton>(
+		"Apply gravitation", [] { return ICON_FA_EARTH_EUROPE; }, [this] { m_bGravitation = !m_bGravitation; }, [this] { return m_bGravitation; }));
+	m_Image.AddTool(std::make_unique<GUI::C_RectTool>([&](const GUI::S_ToolRect& rect) {
+		// UVInImage is normalized 0..1, Y-down; m_WaterContainer lives in the same Y-up pixel space as particle.Position, so flip Y like C_WaterTool::OnUpdate does.
+		const float left   = rect.Min.x * s_Dimensions.x;
+		const float right  = rect.Max.x * s_Dimensions.x;
+		const float top	   = (1.f - rect.Max.y) * s_Dimensions.y;
+		const float bottom = (1.f - rect.Min.y) * s_Dimensions.y;
+
+		m_WaterContainer		  = Core::S_Rect{static_cast<int>(left), static_cast<int>(top), static_cast<unsigned int>(right - left), static_cast<unsigned int>(bottom - top)};
+		m_bScheduledOverlayRedraw = true;
+	})); // the image dies with this window so reference will be cleared as well
+	m_ForceTool = dynamic_cast<C_WaterForceTool*>(m_Image.AddTool(std::make_unique<C_WaterForceTool>(*this)));
 
 	m_RenderInterface
 		= std::make_unique<C_RenderInterface>(Shaders::C_ShaderManager::Instance(), Textures::C_TextureUnitManger::Instance(), dynamic_cast<C_OGLRenderer&>(renderer));
@@ -217,6 +310,14 @@ C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C
 void C_WaterRendering::DrawComponents() const
 {
 	m_Image.Draw();
+	if (m_Image.GetActiveTool() == m_ForceTool)
+	{
+		ImGui::SameLine();
+		ImGui::BeginChild("ForceToolControls", ImVec2(100.0f, 0.0f), ImGuiChildFlags_AutoResizeY);
+		m_ForceTool->DrawControls();
+		ImGui::EndChild();
+	}
+	ImGui::Text("For the need of this simulation 10px == 1cm");
 	rttr::instance obj(*this);
 	auto		   changed = GUI::DrawAllPropertyGUI(obj);
 	if (changed.empty() == false)
@@ -234,14 +335,36 @@ void C_WaterRendering::DrawComponents() const
 }
 
 //=================================================================================
+void C_WaterRendering::AddParticle(Physics::Phys2D::position position)
+{
+	if (m_NumParticles <= s_MaxParticles)
+	{
+		m_NumParticles++;
+		m_Particles.emplace_back(Particle{position, Physics::Phys2D::velocity{0.f}, Physics::Scalars::density{0}, {}});
+		m_bScheduledIndirectCmdUpdate = true;
+	}
+}
+
+//=================================================================================
+void C_WaterRendering::ApplyLocalForce(Physics::Phys2D::position position, float force)
+{
+	m_Grid.ForEachInRadius(position.get(), m_Particles, [&](Particle& particle, float distance) {
+		const auto offset = particle.Position.get() - position.get();
+	});
+}
+
+//=================================================================================
 void C_WaterRendering::Simulate()
 {
-	const float t = static_cast<float>(m_Timer.getElapsedTimeFromLastQueryMilliseconds()) / 1000.f;
+	using Physics::Scalars::time_typeLiterals::operator""_s;
+	const auto t = Physics::Scalars::time_type{static_cast<float>(m_Timer.getElapsedTimeFromLastQueryMilliseconds()) / 1000.f};
 
-	if (t > 0.5f)
+	if (t > 0.5_s)
 	{
 		return; // ignore long frames
 	}
+
+	GL_PROFILE_SCOPE_N("Water simulation");
 
 	if constexpr (s_SimulateOnGPU)
 	{
@@ -257,7 +380,7 @@ void C_WaterRendering::Simulate()
 				program->SetUniform("deltaTime", t);
 				program->SetUniform("numParticles", m_NumParticles);
 				program->SetUniform("particleRadius", m_ParticleRadius);
-				program->SetUniform("DensityRadius", m_DensityRadius);
+				program->SetUniform("DensityRadius", m_DensityRadius.get() * 1000); // shader expects it in mm
 				program->SetUniform("PressureMultiplier", m_PressureMultiplier);
 
 				auto*	   buffer			= glRM.GetBuffer(m_ParticlesHandle);
@@ -271,15 +394,44 @@ void C_WaterRendering::Simulate()
 	}
 	else
 	{
+		if constexpr (s_UseGrid)
+			m_Grid.Update(m_Particles, GetDensityRadius_mm());
+
+		for (auto& particle : m_Particles)
+		{
+			particle.LocalDensity = GetLocalDensity(particle.Position);
+		}
+
+		Physics::Phys2D::force netPressureForce{0.f, 0.f};
+		float				   totalPressureForceMagnitude = 0.f;
 		for (auto& particle : m_Particles)
 		{
 			if (m_bGravitation)
-				particle.Velocity += glm::vec2{0.f, -Physics::Constants::g * t};
+				// g is in m/s^2; scale to mm
+				particle.Velocity += Physics::Constants::Phys2D::g * t;
+			if (particle.LocalDensity != Physics::Scalars::density{0.f})
+			{
+				const Physics::Phys2D::force pressureForce = CalculatePressureForce(particle);
+				netPressureForce += pressureForce;
+				totalPressureForceMagnitude += glm::length(pressureForce.get());
+				particle.Velocity += Physics::Phys2D::velocity{pressureForce.get() * t.get()};
+			}
+		}
 
-			particle.LocalDensity		  = GetLocalDensity(particle.Position);
-			const glm::vec2 pressureForce = CalculatePressureForce(particle.Position);
-			particle.Velocity += pressureForce * particle.LocalDensity;
+		// pair forces are symmetric (p_i/rho_i^2 + p_j/rho_j^2) and masses equal, so only float rounding should remain
+		constexpr float momentumResidualTolerance = 1e-3f;
+		GLE_ASSERT(glm::length(netPressureForce.get()) <= momentumResidualTolerance * totalPressureForceMagnitude,
+				   "Pressure forces don't sum close to zero (net {} vs total magnitude {}) - check Simulate() pass ordering", glm::length(netPressureForce.get()),
+				   totalPressureForceMagnitude);
+
+		for (auto& particle : m_Particles)
+		{
 			particle.Move(t);
+		}
+
+		for (auto& particle : m_Particles)
+		{
+			particle.Velocity = Physics::Phys2D::velocity{particle.Velocity.get() * 0.97f};
 		}
 
 		for (auto& particle : m_Particles)
@@ -292,7 +444,7 @@ void C_WaterRendering::Simulate()
 }
 
 //=================================================================================
-void C_WaterRendering::Collision(Particle& particle, const float t)
+void C_WaterRendering::Collision(Particle& particle, const Physics::Scalars::time_type t)
 {
 	constexpr static float dampingFactor = .9f;
 
@@ -302,10 +454,10 @@ void C_WaterRendering::Collision(Particle& particle, const float t)
 	// calculate resulting vector
 
 	static const std::array Planes = {
-		Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{0.f, 1.f}), .Position = {0, s_CollisionRect.Top()}},
-		Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{0.f, -1.f}), .Position = {0, s_CollisionRect.Bottom()}},
-		Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{1.f, 0.f}), .Position = {s_CollisionRect.Left(), 0}},
-		Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{-1.f, 0.f}), .Position = {s_CollisionRect.Right(), 0}},
+		Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{0.f, 1.f}), .Position = {0, m_WaterContainer.Top()}},
+		Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{0.f, -1.f}), .Position = {0, m_WaterContainer.Bottom()}},
+		Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{1.f, 0.f}), .Position = {m_WaterContainer.Left(), 0}},
+		Physics::Primitives::Plane2D{.Normal = glm::normalize(glm::vec2{-1.f, 0.f}), .Position = {m_WaterContainer.Right(), 0}},
 	};
 
 	bool collisionInLastIteration = true;
@@ -320,9 +472,9 @@ void C_WaterRendering::Collision(Particle& particle, const float t)
 		for (const auto& plane : Planes)
 		{
 			// Real-time rendering 4th edition - 25.9 Collision Response
-			const float Sc = plane.DistanceToLine(previousPos);
-			const float Se = plane.DistanceToLine(particle.Position);
-			if (Sc * Se <= 0 || Sc <= m_ParticleRadius || Se <= m_ParticleRadius)
+			const float Sc = plane.DistanceToLineSigned(previousPos.get());
+			const float Se = plane.DistanceToLineSigned(particle.Position.get());
+			if (Sc * Se <= 0 || Se <= m_ParticleRadius)
 			{
 				if (Sc < closest.Sc)
 				{
@@ -337,7 +489,7 @@ void C_WaterRendering::Collision(Particle& particle, const float t)
 			const float tFreeMove = (closest.Sc - m_ParticleRadius) / (closest.Sc - closest.Se);
 			particle.Position	  = previousPos;
 			particle.Move(t * tFreeMove);
-			particle.Velocity = glm::reflect(particle.Velocity, closest.plane->Normal) * dampingFactor;
+			particle.Velocity = Physics::Phys2D::velocity{glm::reflect(particle.Velocity.get(), closest.plane->Normal) * dampingFactor};
 
 			particle.Move(t * (1.f - tFreeMove));
 		}
@@ -345,16 +497,31 @@ void C_WaterRendering::Collision(Particle& particle, const float t)
 }
 
 //=================================================================================
-float C_WaterRendering::GetLocalDensity(const glm::vec2& position) const
+Physics::Scalars::density C_WaterRendering::GetLocalDensity(const Physics::Phys2D::position& position) const
 {
-	float density = 0.f;
-	for (int i = 0; i < m_NumParticles; ++i)
+	// see Particle-Based Fluid Simulation for Interactive Applications by Muller 2003
+	// eq. 3
+	using Physics::Scalars::distanceLiterals::operator""_m;
+
+	Physics::Scalars::density density{0.f};
+
+
+	if constexpr (s_UseGrid)
 	{
-		const float distance = glm::distance(m_Particles[i].Position, position);
-		if (distance == 0.f)
-			continue;
-		density += m_ParticleMass * SmoothingKernel(m_DensityRadius, distance);
+		m_Grid.ForEachInRadius(position.get(), m_Particles, [&](const Particle& particle, float distance) {
+			density += Physics::Scalars::density{m_ParticleMass.get() * SmoothingKernel::Value(m_DensityRadius * 1000.f, Physics::Scalars::distance{distance})};
+		});
 	}
+	else
+	{
+		for (int i = 0; i < m_NumParticles; ++i)
+		{
+			const auto distance = Physics::Phys2D::getDistance(m_Particles[i].Position, position); // kept in pixels/mm scale to match the kernel's normalization
+			density += Physics::Scalars::density{m_ParticleMass.get() * SmoothingKernel::Value(m_DensityRadius * 1000.f, distance)};
+		}
+	}
+
+
 	return density;
 }
 
@@ -365,19 +532,17 @@ void C_WaterRendering::Setup()
 	m_Particles.clear();
 	m_Particles.reserve(m_NumParticles);
 
-	constexpr float padding		 = 5.f;
-	constexpr auto	center		 = s_Dimensions / 2u;
-	const auto		completeSize = 10.f * m_ParticleRadius * 2.f + 9.f * glm::vec2{padding, padding};
-	const auto		topLeft		 = glm::uvec2{glm::ivec2{center} + glm::ivec2{-completeSize.x, completeSize.y} / 2};
-	const auto		ParticleSize = glm::vec2{padding + m_ParticleRadius * 2.f, padding + m_ParticleRadius * 2.f};
-
+	// randomly spread particles inside the rect
+	std::mt19937					   rng(5);
+	std::uniform_int_distribution<int> distWidth(static_cast<int>(m_ParticleRadius), m_WaterContainer.GetWidth() - static_cast<int>(m_ParticleRadius));
+	std::uniform_int_distribution<int> distHeight(static_cast<int>(m_ParticleRadius), m_WaterContainer.GetHeight() - static_cast<int>(m_ParticleRadius));
 	for (int i = 0; i < m_NumParticles; ++i)
 	{
-		const int line	 = i / 10;
-		const int column = i % 10;
-
-		m_Particles.emplace_back(glm::vec2{topLeft} + glm::vec2{ParticleSize.x * column, ParticleSize.y * line});
+		m_Particles.emplace_back(Physics::Phys2D::position{m_WaterContainer.TopLeft()} + Physics::Phys2D::d_position{distWidth(rng), distHeight(rng)});
 	}
+
+	if constexpr (s_UseGrid)
+		m_Grid.Update(m_Particles, GetDensityRadius_mm());
 
 	for (int i = 0; i < m_NumParticles; ++i)
 	{
@@ -387,25 +552,7 @@ void C_WaterRendering::Setup()
 	auto&					   renderer = Core::C_Application::Get().GetActiveRenderer();
 	Renderer::ResourceManager& rrm		= renderer.GetRM();
 	{
-		if (m_IndirectHandle)
-		{
-			rrm.destroyBuffer(m_IndirectHandle);
-		}
-
-		m_DrawCmd = {
-			.vertexCount   = 6,
-			.instanceCount = static_cast<std::uint32_t>(m_NumParticles),
-			.firstVertex   = 0,
-			.firstInstance = 0,
-		};
-
-		constexpr auto indirectBufferSize = static_cast<unsigned int>(sizeof(Renderer::IndirectDraw));
-		m_IndirectHandle				  = rrm.createBuffer(Renderer::BufferDescriptor{
-			 .size	= indirectBufferSize,
-			 .type	= Renderer::E_BufferType::DrawIndirect,
-			 .usage = Renderer::E_ResourceUsage::Immutable,
-		 });
-		renderer.SetBufferData(m_IndirectHandle, indirectBufferSize, &m_DrawCmd);
+		UpdateIndirectHandle(renderer);
 	}
 
 	{
@@ -414,90 +561,151 @@ void C_WaterRendering::Setup()
 			rrm.destroyBuffer(m_ParticlesHandle);
 		}
 
-		const auto particlesBuffer = static_cast<unsigned int>(sizeof(Particle) * m_NumParticles);
+		const auto particlesBuffer = static_cast<unsigned int>(sizeof(Particle) * s_MaxParticles);
 		m_ParticlesHandle		   = rrm.createBuffer(Renderer::BufferDescriptor{
-			 .size	= particlesBuffer,
-			 .type	= Renderer::E_BufferType::ShaderStorage,
-			 .usage = Renderer::E_ResourceUsage::Dynamic,
-		 });
+			.size  = particlesBuffer,
+			.type  = Renderer::E_BufferType::ShaderStorage,
+			.usage = Renderer::E_ResourceUsage::Dynamic,
+		});
 		renderer.SetBufferData(m_ParticlesHandle, particlesBuffer, m_Particles.data());
 	}
 }
 
 //=================================================================================
-float C_WaterRendering::GetLocalDensity(const Particle& samplingParticle) const
+void C_WaterRendering::UpdateIndirectHandle(Renderer::I_Renderer& renderer)
 {
-	float density = 0.f;
+	Renderer::ResourceManager& rrm = renderer.GetRM();
+	if (m_IndirectHandle)
+	{
+		rrm.destroyBuffer(m_IndirectHandle);
+	}
+
+	m_DrawCmd = {
+		.vertexCount   = 6,
+		.instanceCount = static_cast<std::uint32_t>(m_NumParticles),
+		.firstVertex   = 0,
+		.firstInstance = 0,
+	};
+
+	constexpr auto indirectBufferSize = static_cast<unsigned int>(sizeof(Renderer::IndirectDraw));
+	m_IndirectHandle				  = rrm.createBuffer(Renderer::BufferDescriptor{
+		.size  = indirectBufferSize,
+		.type  = Renderer::E_BufferType::DrawIndirect,
+		.usage = Renderer::E_ResourceUsage::Immutable,
+	});
+	renderer.SetBufferData(m_IndirectHandle, indirectBufferSize, &m_DrawCmd);
+}
+
+//=================================================================================
+void C_WaterRendering::RedrawOverlay(Renderer::I_Renderer& renderer)
+{
+	using namespace Renderer;
+	C_TextureView view(&m_OverlayStorage);
+	view.ClearColor({0.f, 0.f, 0.f, 0.f});
+	view.EnableBlending(true);
+
+	// for (const auto& plane : s_Planes)
+	// {
+	// 	C_PhysicsRenderer::Render(view, plane, Colours::white);
+	// }
+	C_PhysicsRenderer::Render(view, m_WaterContainer, Colours::white);
+	// C_CPURasterizer rasterizer(view);
+	// rasterizer.DrawLine(Colours::white, glm::ivec2{400, 0}, glm::ivec2{0, 400}, true);
+	// rasterizer.DrawLine(Colours::white, glm::ivec2{400, 0}, glm::ivec2{s_Dimensions.x-1, 400}, true);
+	// rasterizer.DrawLine(Colours::white, glm::ivec2{0, 400}, glm::ivec2{ s_Dimensions.x-1, 400}, true);
+	renderer.SetTextureData(m_WorldOverlay, m_OverlayStorage);
+}
+
+//=================================================================================
+Physics::Scalars::density C_WaterRendering::GetLocalDensity(const Particle& samplingParticle) const
+{
+	using namespace Physics;
+	Scalars::density density{0.f};
 	for (const auto& particle : m_Particles)
 	{
-		const float distance = glm::distance(particle.Position, samplingParticle.Position);
-		density += m_ParticleMass * SmoothingKernel(m_DensityRadius, distance);
+		const auto distance = Phys2D::getDistance(particle.Position, samplingParticle.Position); // kept in pixels/mm scale to match the kernel's normalization
+		density += Scalars::density{m_ParticleMass.get() * SmoothingKernel::Value(m_DensityRadius * 1000.f, distance)};
 	}
 	return density;
 }
 
 //=================================================================================
-float C_WaterRendering::SmoothingKernel(const float radius, const float distance)
+float C_WaterRendering::ConvertDensityToPressure(const Physics::Scalars::density density) const
 {
-	const auto	volume = (glm::pi<float>() * std::pow(radius, 8.f)) / 4.f;
-	const float val	   = std::max(0.f, radius * radius - distance * distance);
-	return val * val * val / volume;
+	// see Particle-Based Fluid Simulation for Interactive Applications by Muller 2003
+	// eq. 12
+	const float delta = density.get() - m_DesiredPressure;
+	return std::max(0.f, delta) * m_PressureMultiplier;
 }
 
 //=================================================================================
-float C_WaterRendering::SmoothingKernelDerivative(const float radius, const float distance)
+void C_WaterRendering::SetDensityRadius_mm(float mm)
 {
-	if (distance >= radius)
-		return 0;
-	const float val	  = std::max(0.f, radius * radius - distance * distance);
-	const float scale = -24.f / (glm::pi<float>() * pow(radius, 8.f));
-	return -scale * distance * val * val; // minus to keep derivation positive
+	m_DensityRadius = Physics::Scalars::distance(mm / 1000.f);
 }
 
 //=================================================================================
-float C_WaterRendering::SharpSmoothingKernel(const float radius, const float distance)
+float C_WaterRendering::GetDensityRadius_mm() const
 {
-	const float volume = (glm::pi<float>() * std::pow(radius, 4.f)) / 6.f;
-	const float value  = std::max(0.f, radius - distance);
-	return value * value / volume;
+	return m_DensityRadius.get() * 1000.f;
 }
 
 //=================================================================================
-float C_WaterRendering::SharpSmoothingKernelDerivative(const float radius, const float distance)
+Physics::Phys2D::force C_WaterRendering::CalculatePressureForce(const Particle& particle) const
 {
-	if (distance >= radius)
-		return 0;
-
-	const float scale = -12.f / (std::pow(radius, 4.f) * glm::pi<float>());
-	return (distance - radius) * scale;
-}
-
-//=================================================================================
-float C_WaterRendering::ConvertDensityToPressure(const float density) const
-{
-	const float delta = density - m_DesiredPressure;
-	return delta * m_PressureMultiplier;
-}
-
-//=================================================================================
-glm::vec2 C_WaterRendering::CalculatePressureForce(const glm::vec2& pos) const
-{
-	glm::vec2 pressureForce = glm::vec2(0, 0);
-	for (int i = 0; i < m_NumParticles; ++i)
+	// see Particle-Based Fluid Simulation for Interactive Applications by Muller 2003
+	// sec. 3.1, eq. 9-10, symmetrized with Monaghan's p_i/rho_i^2 + p_j/rho_j^2 instead of eq. 10, so it returns acceleration (eq. 8)
+	using Physics::Scalars::distanceLiterals::operator""_m;
+	Physics::Phys2D::force pressureForce{0, 0};
+	if constexpr (s_UseGrid)
 	{
-		const float distance = glm::distance(m_Particles[i].Position, pos);
-		if (distance == 0.0)
-			continue;
-		const glm::vec2 dir			 = (m_Particles[i].Position - pos) / distance;
-		const float		slope		 = SharpSmoothingKernelDerivative(m_DensityRadius, distance);
-		const float		localDensity = m_Particles[i].LocalDensity;
-		if (localDensity < 1e-4f)
+		m_Grid.ForEachInRadius(particle.Position.get(), m_Particles, [&](const Particle& otherParticle, float distance) {
+			const auto localDensity = otherParticle.LocalDensity;
+			if (localDensity < Physics::Scalars::density{1e-4f})
+			{
+				return;
+			}
+			if (distance == 0.0)
+				return;
+			const glm::vec2 dir	  = (otherParticle.Position.get() - particle.Position.get()) / distance;
+			const float		slope = SmoothingKernel::Value(m_DensityRadius * 1000.f, Physics::Scalars::distance{distance});
+
+			// Monaghan
+			const auto MonaghanNormalization = ConvertDensityToPressure(localDensity) / std::pow(localDensity.get(), 2.0f)
+											   + ConvertDensityToPressure(particle.LocalDensity) / std::pow(particle.LocalDensity.get(), 2.0f);
+			pressureForce += Physics::Phys2D::force{dir * slope * m_ParticleMass.get() * MonaghanNormalization};
+		});
+	}
+	else
+	{
+		for (int i = 0; i < m_NumParticles; ++i)
 		{
-			continue;
+			const auto localDensity = m_Particles[i].LocalDensity;
+			if (localDensity < Physics::Scalars::density{1e-4f})
+			{
+				continue;
+			}
+			const auto distance = Physics::Phys2D::getDistance(m_Particles[i].Position, particle.Position); // kept in pixels/mm scale to match the kernel's normalization
+			if (distance == 0.0_m)
+				continue;
+			const glm::vec2 dir	  = (m_Particles[i].Position.get() - particle.Position.get()) / distance.get();
+			const float		slope = SmoothingKernel::Value(m_DensityRadius * 1000.f, distance);
+
+			// Monaghan
+			const auto MonaghanNormalization = ConvertDensityToPressure(localDensity) / std::pow(localDensity.get(), 2.0f)
+											   + ConvertDensityToPressure(particle.LocalDensity) / std::pow(particle.LocalDensity.get(), 2.0f);
+			pressureForce += Physics::Phys2D::force{dir * slope * m_ParticleMass.get() * MonaghanNormalization};
 		}
-		pressureForce += ConvertDensityToPressure(localDensity) * dir * slope * m_ParticleMass / localDensity;
 	}
 	return pressureForce;
+}
+
+//=================================================================================
+float C_WaterRendering::CalculateSharedPressure(Physics::Scalars::density density1, Physics::Scalars::density density2) const
+{
+	// see Particle-Based Fluid Simulation for Interactive Applications by Muller 2003
+	// eq. 10, mean pressure of the pair
+	return (ConvertDensityToPressure(density1) + ConvertDensityToPressure(density2)) / 2.f;
 }
 
 //=================================================================================
@@ -515,10 +723,22 @@ bool C_WaterRendering::CanDestroy() const
 //=================================================================================
 void C_WaterRendering::Update()
 {
+	auto& renderer = Core::C_Application::Get().GetActiveRenderer();
+
 	if (m_bScheduledSetup)
 	{
 		Setup();
 		m_bScheduledSetup = false;
+	}
+
+	if (m_bScheduledIndirectCmdUpdate)
+	{
+		UpdateIndirectHandle(renderer);
+	}
+
+	if (m_bScheduledOverlayRedraw)
+	{
+		RedrawOverlay(renderer);
 	}
 
 	if (m_bRunSimulation)
@@ -531,11 +751,11 @@ void C_WaterRendering::Update()
 		{
 			const auto density = GetLocalDensity(particle) / m_DensityDivisor;
 			m_2DRenderer.Draw(Renderer::RenderCall2D{
-				.Position		= {particle.Position},
+				.Position		= {particle.Position.get()},
 				.Size			= {m_ParticleRadius * 2.f, m_ParticleRadius * 2.f},
 				.Rotation		= 0.f,
 				.PipelineHandle = m_Pipeline,
-				.Colour			= glm::mix(Colours::blue, Colours::red, density),
+				.Colour			= glm::mix(Colours::blue, Colours::red, density.get()),
 			});
 		}
 	}
@@ -552,13 +772,12 @@ void C_WaterRendering::Update()
 		});
 		if (!s_SimulateOnGPU)
 		{
-			auto&	   renderer		   = Core::C_Application::Get().GetActiveRenderer();
 			const auto particlesBuffer = static_cast<unsigned int>(sizeof(Particle) * m_NumParticles);
 			renderer.SetBufferData(m_ParticlesHandle, particlesBuffer, m_Particles.data());
 		}
 	}
 
-	auto& renderer = dynamic_cast<C_OGLRenderer&>(Core::C_Application::Get().GetActiveRenderer());
+	auto& GLRenderer = dynamic_cast<C_OGLRenderer&>(renderer);
 	m_FBO->Bind<E_FramebufferTarget::Draw>();
 	renderer.AddCommand(std::make_unique<Commands::C_GLClear>(Commands::C_GLClear::E_ClearBits::Color | Commands::C_GLClear::E_ClearBits::Depth));
 	renderer.AddCommand(std::make_unique<Commands::C_GLViewport>(Renderer::C_Viewport(0, 0, s_Dimensions)));
@@ -567,13 +786,15 @@ void C_WaterRendering::Update()
 		.shaderName = "fluidDensity",
 		.shaderSetup =
 			[&](Shaders::C_ShaderProgram& shader) {
-				auto& glRM	 = renderer.GetRMGR();
+				auto& glRM	 = GLRenderer.GetRMGR();
 				auto* buffer = glRM.GetBuffer(m_ParticlesHandle);
 				buffer->BindBase(5);
 				shader.SetUniform("numParticles", m_NumParticles);
-				shader.SetUniform("DensityRadius", m_DensityRadius);
+				shader.SetUniform("DensityRadius", m_DensityRadius.get() * 1000.f); // shader expects it in mm
 				shader.SetUniform("Dimensions", s_Dimensions);
 				shader.SetUniform("PressureMultiplier", m_PressureMultiplier);
+				shader.SetUniform("ParticleMass", m_ParticleMass.get());
+				shader.SetUniform("TargetDensity", m_DesiredPressure);
 			},
 		.inputTextures = {},
 		.renderTarget  = *m_FBO,

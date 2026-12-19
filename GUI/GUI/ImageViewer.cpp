@@ -7,6 +7,8 @@
 
 #include <Core/Application.h>
 
+#include <IconsFontAwesome6.h>
+#include <algorithm>
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -18,11 +20,42 @@ constexpr ImVec2 s_texturePreviewSize{s_textureRect.y - 4.f, s_textureRect.y - 4
 } // namespace
 
 //=================================================================================
+// Built-in default tool; reproduces the wheel-zoom math that used to be hardcoded in Draw().
+class C_MagnifierTool final : public I_ImageViewerTool {
+public:
+	const char* GetName() const override { return "Magnifier"; }
+	const char* GetIcon() const override { return ICON_FA_MAGNIFYING_GLASS; }
+
+	void OnUpdate(const S_ToolInput& input, C_ImageViewer& viewer) override
+	{
+		if (!input.bHovered)
+		{
+			viewer.m_ZoomAreaMin = ImVec2(0.f, 0.f);
+			viewer.m_ZoomAreaMax = ImVec2(1.f, 1.f);
+			return;
+		}
+
+		viewer.m_Zoom = std::clamp(viewer.m_Zoom + input.WheelDelta / 10.f, 1.f, 10.f);
+
+		ImVec2 mouseUV = input.UVInDrawArea;
+		mouseUV.x	   = glm::clamp(mouseUV.x, 1.f / viewer.m_Zoom / 2.f, 1.f - 1.f / viewer.m_Zoom / 2.f);
+		mouseUV.y	   = glm::clamp(mouseUV.y, 1.f / viewer.m_Zoom / 2.f, 1.f - 1.f / viewer.m_Zoom / 2.f);
+
+		viewer.m_ZoomAreaMin = ImVec2(mouseUV.x - 1.f / viewer.m_Zoom / 2.f, mouseUV.y - 1.f / viewer.m_Zoom / 2.f);
+		viewer.m_ZoomAreaMax = ImVec2(mouseUV.x + 1.f / viewer.m_Zoom / 2.f, mouseUV.y + 1.f / viewer.m_Zoom / 2.f);
+	}
+};
+
+//=================================================================================
 C_ImageViewer::C_ImageViewer(const Renderer::Handle<Renderer::Texture> texture)
 	: m_Texture(texture)
 	, m_Zoom(2.f)
+	, m_ZoomAreaMin(0.f, 0.f)
+	, m_ZoomAreaMax(1.f, 1.f)
 	, m_GUIHandle(nullptr)
 {
+	m_MagnifierTool = AddTool(std::make_unique<C_MagnifierTool>());
+	m_ActiveTool	= m_MagnifierTool;
 }
 
 //=================================================================================
@@ -33,6 +66,37 @@ bool C_ImageViewer::Draw() const
 		return false;
 	// drawing area
 
+	auto& self = const_cast<C_ImageViewer&>(*this); // Draw() is const for I_GUIPart; tool activation still needs to write non-mutable members.
+
+	if (m_bShowToolbar)
+	{
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+		for (const auto& tool : m_Tools)
+		{
+			ImGui::PushID(tool.get());
+			if (DrawToolbarIcon(tool->GetIcon(), tool->GetName(), tool.get() == m_ActiveTool))
+				self.SetActiveTool(tool.get());
+			ImGui::PopID();
+		}
+
+		if (!m_ToolbarButtons.empty())
+		{
+			ImGui::SameLine();
+			ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
+			ImGui::SameLine();
+			for (const auto& button : m_ToolbarButtons)
+			{
+				ImGui::PushID(button.get());
+				if (DrawToolbarIcon(button->GetIcon(), button->GetName(), button->IsToggled()))
+					button->OnClick();
+				ImGui::PopID();
+			}
+		}
+
+		ImGui::NewLine();
+		ImGui::PopStyleVar();
+	}
+
 	const ImVec2 drawAreaSz(m_Size.x, m_Size.y);
 	const ImVec2 canvasP0 = ImGui::GetCursorPos();
 	const ImRect imageRect(canvasP0, canvasP0 + drawAreaSz);
@@ -40,20 +104,37 @@ bool C_ImageViewer::Draw() const
 	const bool isHovered = ImGui::IsItemHovered(); // Hovered
 	const bool isActive	 = ImGui::IsItemActive();  // Held
 	ImGui::SetCursorPos(canvasP0);
-	ImRect zoomArea({0, 0}, {1, 1});
+	const ImVec2 canvasScreenPos = ImGui::GetCursorScreenPos();
+
+	S_ToolInput toolInput{};
+	toolInput.bHovered		 = isHovered;
+	toolInput.bLeftReleased	 = ImGui::IsMouseReleased(ImGuiMouseButton_Left);
+	toolInput.bRightReleased = ImGui::IsMouseReleased(ImGuiMouseButton_Right);
 	if (isHovered)
 	{
-		const auto io = ImGui::GetIO();
-		m_Zoom		  = std::clamp(m_Zoom + io.MouseWheel / 10.f, 1.f, 10.f);
 		::ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
+		const auto io = ImGui::GetIO();
 		// mouse pos is defined in screen space
-		const auto mousePos = ImGui::GetMousePos() - ImGui::GetCursorScreenPos();
-		ImVec2	   mouseUV(mousePos.x / drawAreaSz.x, mousePos.y / drawAreaSz.y);
-		mouseUV.x	 = glm::clamp(mouseUV.x, 1.f / m_Zoom / 2.f, 1.f - 1.f / m_Zoom / 2.f);
-		mouseUV.y	 = glm::clamp(mouseUV.y, 1.f / m_Zoom / 2.f, 1.f - 1.f / m_Zoom / 2.f);
-		zoomArea.Min = mouseUV - ImVec2{1.f / m_Zoom / 2.f, 1.f / m_Zoom / 2.f};
-		zoomArea.Max = mouseUV + ImVec2{1.f / m_Zoom / 2.f, 1.f / m_Zoom / 2.f};
+		const auto mousePos		= ImGui::GetMousePos() - ImGui::GetCursorScreenPos();
+		toolInput.UVInDrawArea	= ImVec2(mousePos.x / drawAreaSz.x, mousePos.y / drawAreaSz.y);
+		toolInput.UVInImage		= ImVec2(m_ZoomAreaMin.x + toolInput.UVInDrawArea.x * (m_ZoomAreaMax.x - m_ZoomAreaMin.x),
+										 m_ZoomAreaMin.y + toolInput.UVInDrawArea.y * (m_ZoomAreaMax.y - m_ZoomAreaMin.y));
+		toolInput.WheelDelta	= io.MouseWheel;
+		toolInput.bLeftDown		= ImGui::IsMouseDown(ImGuiMouseButton_Left);
+		toolInput.bLeftPressed	= ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+		toolInput.bRightDown	= ImGui::IsMouseDown(ImGuiMouseButton_Right);
+		toolInput.bRightPressed = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
 	}
+
+	const bool bDragging  = toolInput.bLeftDown || toolInput.bRightDown;
+	toolInput.DragDeltaUV = (bDragging && m_bPrevDragButtonDown) ? ImVec2(toolInput.UVInImage.x - m_PrevUVInImage.x, toolInput.UVInImage.y - m_PrevUVInImage.y) : ImVec2(0.f, 0.f);
+	m_bPrevDragButtonDown = bDragging;
+	m_PrevUVInImage		  = toolInput.UVInImage;
+
+	if (m_ActiveTool)
+		m_ActiveTool->OnUpdate(toolInput, self);
+
+	const ImRect zoomArea(m_ZoomAreaMin, m_ZoomAreaMax);
 
 	// todo - minimap - done
 	//      - channels
@@ -62,7 +143,7 @@ bool C_ImageViewer::Draw() const
 	if (m_Background.Handle.IsValid())
 	{
 		ImRect	   scaledZoomArea(ImVec2{zoomArea.Min.x / m_Background.Scale.x, zoomArea.Min.y / m_Background.Scale.y},
-							  ImVec2{zoomArea.Max.x / m_Background.Scale.x, zoomArea.Max.y / m_Background.Scale.y});
+								  ImVec2{zoomArea.Max.x / m_Background.Scale.x, zoomArea.Max.y / m_Background.Scale.y});
 		const auto backgroundHandle = activeRenderer.GetTextureGUIHandle(m_Background.Handle);
 		ImGui::Image((void*)(intptr_t)(backgroundHandle), drawAreaSz, scaledZoomArea.Min, scaledZoomArea.Max);
 	}
@@ -84,9 +165,12 @@ bool C_ImageViewer::Draw() const
 		DrawImageWithCorrectAxis(overlayHandle, drawAreaSz, zoomArea, flipVertically);
 	}
 
+	if (m_ActiveTool)
+		m_ActiveTool->OnDrawOverlay(ImGui::GetCurrentWindow()->DrawList, ImRect(canvasScreenPos, canvasScreenPos + drawAreaSz), toolInput);
+
 	// === minimap ===
 	// show only when zoomed and mouse over
-	if (isHovered && m_Zoom != 1.f)
+	if (isHovered && m_Zoom != 1.f && m_ActiveTool == m_MagnifierTool)
 	{
 		constexpr float offsetFromCorner = 10.f;
 		constexpr float maxWidth		 = 250.f;
@@ -184,6 +268,82 @@ void C_ImageViewer::PopOverlay()
 void C_ImageViewer::ShowLayers(bool show)
 {
 	m_bShowLayers = show;
+}
+
+//=================================================================================
+I_ImageViewerTool* C_ImageViewer::AddTool(std::unique_ptr<I_ImageViewerTool> tool)
+{
+	I_ImageViewerTool* raw = tool.get();
+	m_Tools.push_back(std::move(tool));
+	return raw;
+}
+
+//=================================================================================
+I_ToolbarButton* C_ImageViewer::AddToolbarButton(std::unique_ptr<I_ToolbarButton> button)
+{
+	I_ToolbarButton* raw = button.get();
+	m_ToolbarButtons.push_back(std::move(button));
+	return raw;
+}
+
+//=================================================================================
+void C_ImageViewer::SetActiveTool(I_ImageViewerTool* tool)
+{
+	if (tool == nullptr || tool == m_ActiveTool)
+		return;
+
+	const bool bRegistered = std::any_of(m_Tools.begin(), m_Tools.end(), [tool](const std::unique_ptr<I_ImageViewerTool>& owned) { return owned.get() == tool; });
+	if (!bRegistered)
+		return;
+
+	if (m_ActiveTool)
+		m_ActiveTool->OnDeactivated(*this);
+	m_ActiveTool = tool;
+	m_ActiveTool->OnActivated(*this);
+}
+
+//=================================================================================
+I_ImageViewerTool* C_ImageViewer::GetActiveTool() const
+{
+	return m_ActiveTool;
+}
+
+//=================================================================================
+I_ImageViewerTool* C_ImageViewer::GetMagnifierTool() const
+{
+	return m_MagnifierTool;
+}
+
+//=================================================================================
+void C_ImageViewer::ShowToolbar(bool show)
+{
+	m_bShowToolbar = show;
+}
+
+//=================================================================================
+float C_ImageViewer::GetZoom() const
+{
+	return m_Zoom;
+}
+
+//=================================================================================
+void C_ImageViewer::SetZoom(float zoom)
+{
+	m_Zoom = std::clamp(zoom, 1.f, 10.f);
+}
+
+//=================================================================================
+bool C_ImageViewer::DrawToolbarIcon(const char* icon, const char* tooltip, bool bHighlighted) const
+{
+	if (bHighlighted)
+		ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+	const bool bClicked = ImGui::Button(icon);
+	if (bHighlighted)
+		ImGui::PopStyleColor();
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", tooltip);
+	ImGui::SameLine();
+	return bClicked;
 }
 
 //=================================================================================

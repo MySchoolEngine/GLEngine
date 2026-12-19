@@ -1,4 +1,4 @@
-Standard: c++17
+Standard: c++20
 BreakConstructorInitializers: BeforeComma
 BraceWrapping:
   AfterControlStatement: true
