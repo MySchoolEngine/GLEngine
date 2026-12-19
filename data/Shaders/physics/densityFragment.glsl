@@ -19,12 +19,12 @@ uniform float TargetDensity;
 
 layout(std140, binding = 5) buffer particlesUBO
 {
-	Particle particles[100];
+	Particle particles[1000];
 };
 
 bool isInEps(float x)
 {
-	return x > -0.1f && x < 0.1f;
+	return abs(x) < 0.1 * TargetDensity;
 }
 
 #include "ParticleCalculations.glsl"
@@ -32,25 +32,27 @@ bool isInEps(float x)
 void main()
 {
 	const vec2 pos = vec2(TexCoords.x, 1.f-TexCoords.y) * vec2(Dimensions);
-	const float density = GetLocalDensity(pos) * 1000;
-	
-	vec2 pressureForce = CalculatePressureForce(pos);
-	if(isInEps(length(pressureForce)))
+	const float density = GetLocalDensity(pos);
+	const float delta = density - TargetDensity;
+
+	if (isInEps(delta))
 	{
-		FragColor = vec4(1,1,1,0.5);
+		FragColor = vec4(1, 1, 1, 0.5);
 	}
-	else if (length(pressureForce) == 0)
+	else if (delta > 0.0)
 	{
-		FragColor = vec4(0,0,0,0);
+		const float t = clamp(delta / TargetDensity, 0.0, 1.0);
+		FragColor = vec4(t, 0, 0, 0.5);
 	}
 	else
 	{
-		FragColor = vec4(pressureForce, 0, 0.5);
+		const float t = clamp(-delta / TargetDensity, 0.0, 1.0);
+		FragColor = vec4(0, 0, t, 0.5);
 	}
 
 	
-	const float pressure = ConvertDensityToPressure(density);
-	if(isInEps(pressure))
+	/*const float pressure = ConvertDensityToPressure(density);
+	if(isInEps(pressure - TargetDensity))
 	{
 		FragColor = vec4(1,1,1,0.5);
 	}
@@ -58,10 +60,14 @@ void main()
 	{
 		FragColor = vec4(pressure,0,0,0.5);
 	}
+	else if(pressure == 0.f)
+	{
+		FragColor = vec4(0,0,0,0); 
+	}
 	else
 	{
 		FragColor = vec4(0,0,-pressure,0.5);
-	}
+	}*/
 
 	/*FragColor = vec4(0,0,0,0);
 	{

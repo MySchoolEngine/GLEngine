@@ -19,11 +19,9 @@ float SmoothingKernelDerivative(in float radius, in float distance)
 float GetLocalDensity(in vec2 pos)
 {
 	float density = 0.f;
-	for(int i = 0; i < 100; ++i)
+	for(int i = 0; i < numParticles; ++i)
 	{
 		const float distance = distance(particles[i].Position, pos);
-		if(distance == 0.0)
-			continue;
 		density += ParticleMass * SmoothingKernel(DensityRadius, distance);
 	}
 	return density;
@@ -38,7 +36,7 @@ float ConvertDensityToPressure(in float density)
 float GetLocalPropertyValue(in vec2 pos)
 {
 	float property = 0.f;
-	for(int i = 0; i < 100; ++i)
+	for(int i = 0; i < numParticles; ++i)
 	{
 		const float distance = distance(particles[i].Position, pos);
 		if(distance == 0.0)
@@ -52,7 +50,7 @@ vec2 CalculatePressureForce(in vec2 pos)
 {
 	vec2 pressureForce = vec2(0,0);
 	return pressureForce;
-	for(int i = 0; i < 100; ++i)
+	for(int i = 0; i < numParticles; ++i)
 	{
 		const float distance = distance(particles[i].Position, pos);
 		if(distance == 0.0)

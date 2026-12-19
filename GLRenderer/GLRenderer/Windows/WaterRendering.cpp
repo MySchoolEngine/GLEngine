@@ -25,7 +25,6 @@
 
 #include <Physics/2D/Plane2D.h>
 #include <Physics/Constants.h>
-#include <Physics/SPH/SmoothingFunctions.h>
 
 #include <Core/Application.h>
 #include <Core/Math/Rect.h>
@@ -138,8 +137,8 @@ RTTR_REGISTRATION
 			RegisterMetaclass<MetaGUI::Slider>(),
 			RegisterMetamember<UI::Slider::Name>("Pressure multiplier:"),
 			RegisterMetamember<UI::Slider::Min>(1.f),
-			RegisterMetamember<UI::Slider::Max>(500.f))
-		.property("DensityDivisor", &C_WaterRendering::m_DensityDivisor)(
+			RegisterMetamember<UI::Slider::Max>(4000.f))
+		.property("DensityDivisor", &C_WaterRendering::m_DensityDivisor)( // purely visual
 			rttr::policy::prop::as_reference_wrapper,
 			RegisterMetaclass<MetaGUI::Slider>(),
 			RegisterMetamember<UI::Slider::Name>("Density divisor:"),
@@ -161,7 +160,7 @@ RTTR_REGISTRATION
 			rttr::policy::prop::as_reference_wrapper,
 			RegisterMetaclass<MetaGUI::Slider>(),
 			RegisterMetamember<UI::Slider::Name>("Desired pressure:"),
-			RegisterMetamember<UI::Slider::Min>(0.001f),
+			RegisterMetamember<UI::Slider::Min>(0.0001f),
 			RegisterMetamember<UI::Slider::Max>(0.01f))
 		;
 
@@ -261,12 +260,12 @@ C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C
 		using namespace Renderer;
 		m_Pipeline = rrm.createPipeline(PipelineDescriptor{.primitiveType = E_RenderPrimitives::TriangleList,
 														   .blending	  = {BlendingDescriptor{.enable				= true,
-																							.blendColorFunction = E_BlendFunction::Add,
-																							.srcColorFactor		= E_BlendFactor::SourceAlpha,
-																							.dstColorFactor		= E_BlendFactor::InvSourceAlpha,
-																							.blendAlphaFunction = E_BlendFunction::Add, // todo
-																							.srcAlphaFactor		= E_BlendFactor::One,
-																							.dstAlphaFactor		= E_BlendFactor::Zero}},
+																								.blendColorFunction = E_BlendFunction::Add,
+																								.srcColorFactor		= E_BlendFactor::SourceAlpha,
+																								.dstColorFactor		= E_BlendFactor::InvSourceAlpha,
+																								.blendAlphaFunction = E_BlendFunction::Add, // todo
+																								.srcAlphaFactor		= E_BlendFactor::One,
+																								.dstAlphaFactor		= E_BlendFactor::Zero}},
 														   .bindingCount  = 1,
 														   .vertexInput	  = {{.binding = 0, .type = T_TypeShaderDataType_v<glm::vec3>}},
 														   .shader		  = "2D"});
@@ -285,7 +284,7 @@ C_WaterRendering::C_WaterRendering(const GUID guid, GUI::C_GUIManager& guiMGR, C
 	m_Image.AddToolbarButton(std::make_unique<GUI::C_LambdaToolbarButton>(
 		"Reset", [] { return ICON_FA_ROTATE_LEFT; },
 		[this] {
-			m_bRunSimulation = false;
+			m_bRunSimulation  = false;
 			m_bScheduledSetup = true;
 		},
 		[this] { return false; }));
@@ -576,19 +575,19 @@ void C_WaterRendering::Setup()
 void C_WaterRendering::UpdateIndirectHandle(Renderer::I_Renderer& renderer)
 {
 	Renderer::ResourceManager& rrm = renderer.GetRM();
-		if (m_IndirectHandle)
-		{
-			rrm.destroyBuffer(m_IndirectHandle);
-		}
+	if (m_IndirectHandle)
+	{
+		rrm.destroyBuffer(m_IndirectHandle);
+	}
 
-		m_DrawCmd = {
-			.vertexCount   = 6,
-			.instanceCount = static_cast<std::uint32_t>(m_NumParticles),
-			.firstVertex   = 0,
-			.firstInstance = 0,
-		};
+	m_DrawCmd = {
+		.vertexCount   = 6,
+		.instanceCount = static_cast<std::uint32_t>(m_NumParticles),
+		.firstVertex   = 0,
+		.firstInstance = 0,
+	};
 
-		constexpr auto indirectBufferSize = static_cast<unsigned int>(sizeof(Renderer::IndirectDraw));
+	constexpr auto indirectBufferSize = static_cast<unsigned int>(sizeof(Renderer::IndirectDraw));
 	m_IndirectHandle				  = rrm.createBuffer(Renderer::BufferDescriptor{
 		.size  = indirectBufferSize,
 		.type  = Renderer::E_BufferType::DrawIndirect,
