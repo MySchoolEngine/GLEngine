@@ -116,17 +116,39 @@ bool C_VkRenderer::InitDevice(VkSurfaceKHR surface)
 
 	const auto queueInfos = CreatePresentingQueueInfos();
 
+	// here I am using Vulkan 1.1 feature queries
+	VkPhysicalDeviceDescriptorIndexingFeatures indexing_features{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES, .pNext = nullptr};
+	bool bindless_supported = false;
+	{
+
+		VkPhysicalDeviceFeatures2 device_features{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &indexing_features};
+
+		vkGetPhysicalDeviceFeatures2(gpu, &device_features);
+
+		bindless_supported = indexing_features.descriptorBindingPartiallyBound && indexing_features.runtimeDescriptorArray;
+	}
+
 	VkPhysicalDeviceFeatures device_features{};
 	device_features.samplerAnisotropy = VK_TRUE;
 
+	VkPhysicalDeviceFeatures2 physical_features2{.sType =  VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+
+	vkGetPhysicalDeviceFeatures2(gpu, &physical_features2);
+
+
 	VkDeviceCreateInfo device_create_info{};
 	device_create_info.sType				   = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-	device_create_info.pNext				   = nullptr;
+	device_create_info.pNext				   = &physical_features2;
 	device_create_info.queueCreateInfoCount	   = static_cast<uint32_t>(queueInfos.size());
 	device_create_info.pQueueCreateInfos	   = queueInfos.data();
 	device_create_info.pEnabledFeatures		   = &device_features;
 	device_create_info.enabledExtensionCount   = static_cast<uint32_t>(deviceExtensions.size());
 	device_create_info.ppEnabledExtensionNames = deviceExtensions.data();
+
+	if (bindless_supported)
+	{
+		physical_features2.pNext = &indexing_features;
+	}
 
 
 	auto ret = pfnCreateDevice(gpu, &device_create_info, nullptr, &m_VkDevice);
