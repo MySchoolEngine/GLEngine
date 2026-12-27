@@ -28,6 +28,7 @@ project "UtilsTest"
 		"%{wks.location}/%{IncludeDir.GLM}",
 		"%{wks.location}/%{IncludeDir.fmt}",
 		"%{wks.location}/Tests/CommonTestUtils",
+		"%{wks.location}/%{IncludeDir.slot_map}",
 	}
 	files
 	{
