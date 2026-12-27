@@ -12,10 +12,11 @@ project "Utils"
 
 	includedirs
 	{
-		"../Core",
-		"../Physics",
-		"../%{IncludeDir.fmt}",
-		"../%{IncludeDir.GLM}",
+		"%{wks.location}/Core",
+		"%{wks.location}/Physics",
+		"%{wks.location}/%{IncludeDir.fmt}",
+		"%{wks.location}/%{IncludeDir.GLM}",
+		"%{wks.location}/%{IncludeDir.slot_map}",
 	}
 
 	filter "system:windows"
