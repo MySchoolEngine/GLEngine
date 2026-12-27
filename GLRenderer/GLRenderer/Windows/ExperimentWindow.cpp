@@ -11,6 +11,7 @@
 #include <GLRenderer/Components/SkeletalMesh.h>
 #include <GLRenderer/Debug.h>
 #include <GLRenderer/GLRenderInterface3D.h>
+#include <GLRenderer/GLRendererComputeInterface.h>
 #include <GLRenderer/GLRendererInterface2D.h>
 #include <GLRenderer/GLResourceManager.h>
 #include <GLRenderer/Helpers/OpenGLTypesHelpers.h>
@@ -29,6 +30,7 @@
 #include <GLRenderer/Windows/WaterRendering.h>
 
 #include <Renderer/Cameras/OrbitalCamera.h>
+#include <Renderer/ComputeRenderer.h>
 #include <Renderer/Lights/SunLight.h>
 #include <Renderer/Materials/MaterialManager.h>
 #include <Renderer/Materials/MaterialResource.h>
@@ -84,6 +86,7 @@ C_ExperimentWindow::C_ExperimentWindow(const Core::S_WindowInfo& wndInfo)
 	, m_HDRFBO(nullptr)
 	, m_HDRFBOAtmosphere(nullptr)
 	, m_EditorLayer(*&C_DebugDraw::Instance(), GetInput(), {0, 0, GetSize()}, m_World) //< viewport could be different from window size in the future
+	, m_GUINoiseImage({})
 {
 	glfwMakeContextCurrent(m_Window);
 
@@ -116,6 +119,40 @@ C_ExperimentWindow::~C_ExperimentWindow()
 //=================================================================================
 void C_ExperimentWindow::Update()
 {
+	static bool isFirst = true;
+	if (isFirst)
+	{
+		using namespace Renderer;
+		ResourceManager& rm				  = m_renderer->GetRM();
+		const auto		 gpuSamplerHandle = rm.createSampler(SamplerDescriptor2D{
+				  .m_FilterMin = E_TextureFilter::Linear,
+				  .m_FilterMag = E_TextureFilter::Linear,
+				  .m_WrapS	   = E_WrapFunction::Repeat,
+				  .m_WrapT	   = E_WrapFunction::Repeat,
+				  .m_WrapU	   = E_WrapFunction::Repeat,
+		  });
+		// prepare texture
+		const int				dim = 1024;
+		const TextureDescriptor noiseTextureDesc{"TerrainNoise",
+												 dim,
+												 dim,
+												 E_TextureType::TEXTURE_2D_ARRAY,
+												 E_TextureFormat::R32f, // could be R16f but TODO find why it doesn't work
+												 false,
+												 1,
+												 1,
+												 2 + 3}; // originally was + 3 for each layer of terrain
+		auto					noiseTexture = rm.createTexture(noiseTextureDesc);
+		m_renderer->SetTextureSampler(noiseTexture, gpuSamplerHandle);
+		m_GUINoiseImage = GUI::C_Image(noiseTexture);
+		m_GUINoiseImage.SetSize({dim, dim});
+
+		auto pipelineHandle
+			= rm.createComputePipeline(ComputePipelineDescriptor{.shader = "noise", .bindings = {ComputeBindingDescriptor{.binding = 0, .kind = E_ComputeBindingKind::Image}}});
+		m_ComputeRenderer.Draw(ComputeRenderCall{.Buffers = {}, .Textures = {noiseTexture}, .NumWorkgroups = {dim / 16, dim / 16, 1}, .PipelineHandle = pipelineHandle});
+		isFirst = false;
+	}
+
 	m_EditorLayer.SetCamera(m_CamManager.GetActiveCamera());
 	m_ImGUI->FrameBegin();
 	Shaders::C_ShaderManager::Instance().Update(); // update before GUI as GUI can issue some commands containing old shaders
@@ -171,6 +208,8 @@ void C_ExperimentWindow::Update()
 		m_3DRenderer.Commit(*m_RenderInterfaceHandles.get());
 		m_2DRenderer.Commit(*m_2DRenderInterfaceHandles.get());
 		m_2DRenderer.Clear();
+		m_ComputeRenderer.Commit(*m_ComputeRenderInterface.get());
+		m_ComputeRenderer.Clear();
 	}
 	m_HDRFBO->Unbind<E_FramebufferTarget::Draw>();
 
@@ -229,6 +268,10 @@ void C_ExperimentWindow::Update()
 	};
 	m_RenderInterface->RenderFullScreen(fsSetup);
 	m_HDRFBO->Unbind<E_FramebufferTarget::Read>();
+
+	ImGui::Begin("noise");
+	m_GUINoiseImage.Draw();
+	ImGui::End();
 
 	// ======
 	// Debug and ImGui
@@ -297,6 +340,7 @@ void C_ExperimentWindow::OnAppInit()
 
 	m_RenderInterfaceHandles   = std::make_unique<C_GLRenderInterface3D>();
 	m_2DRenderInterfaceHandles = std::make_unique<C_GLRendererInterface2D>(glm::uvec2{GetWidth(), GetHeight()});
+	m_ComputeRenderInterface   = std::make_unique<C_GLRendererComputeInterface>();
 
 	SetupWorld("Levels/cornellBox.xml");
 
@@ -354,7 +398,8 @@ void C_ExperimentWindow::OnAppInit()
 	{
 		m_ResourceWindowGUID = NextGUID();
 
-		auto resourceManagerWindow = new Editor::C_ResourceManagerWindow(m_ResourceWindowGUID, guiMGR, "Models\\Stylized Nature MegaKit[Standard]\\OBJ", [this](Core::I_Event& e) { OnEvent(e); });
+		auto resourceManagerWindow
+			= new Editor::C_ResourceManagerWindow(m_ResourceWindowGUID, guiMGR, "Models\\Stylized Nature MegaKit[Standard]\\OBJ", [this](Core::I_Event& e) { OnEvent(e); });
 		guiMGR.AddCustomWindow(resourceManagerWindow);
 		resourceManagerWindow->SetVisible();
 	}
