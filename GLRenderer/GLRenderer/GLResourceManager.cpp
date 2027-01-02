@@ -28,7 +28,7 @@ Renderer::Handle<Renderer::Buffer> GLResourceManager::createBuffer(const Rendere
 		glBindBuffer(bufferType, buffer->m_ID);
 		glBufferData(bufferType, desc.size, nullptr, usage);
 		glBindBuffer(bufferType, 0);
-		if (desc.name.empty())
+		if (desc.name.empty() == false)
 		{
 			glObjectLabel(GL_BUFFER, buffer->m_ID, static_cast<GLsizei>(desc.name.length()), desc.name.c_str());
 		}
